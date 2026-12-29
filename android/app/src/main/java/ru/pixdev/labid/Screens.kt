@@ -97,8 +97,11 @@ internal class Screens(private val host: Activity) {
     fun input(label: String, kind: Int, limit: Int, action: () -> Unit) = EditText(host).apply {
         isSaveEnabled = false
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        inputType = kind
-        if (kind == InputType.TYPE_CLASS_PHONE) setSelectAllOnFocus(false)
+        if (kind == InputType.TYPE_CLASS_PHONE) {
+            // Keep the phone keypad but let the formatter handle pasted punctuation.
+            setRawInputType(kind)
+            setSelectAllOnFocus(false)
+        } else inputType = kind
         hint = label
         textSize = 18f
         setTextColor(Color.WHITE)
@@ -111,6 +114,42 @@ internal class Screens(private val host: Activity) {
         setSingleLine()
         setOnEditorActionListener { _, id, _ ->
             if (id == EditorInfo.IME_ACTION_DONE) { action(); true } else false
+        }
+    }
+
+    fun phoneRow(field: EditText, savedNumber: String) = line().apply {
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        isBaselineAligned = false
+        val frame = field.background
+        field.background = null
+        background = frame
+        field.setPadding(0, dp(10), dp(16), dp(10))
+        field.textDirection = View.TEXT_DIRECTION_LTR
+        field.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        val country = text("+7", 18).apply {
+            textDirection = View.TEXT_DIRECTION_LTR
+            setPadding(dp(16), 0, dp(12), 0)
+        }
+        addView(country)
+        addView(View(host).apply { setBackgroundColor(subtle); alpha = 0.4f }, dp(1), dp(22))
+        val bracket = text("(", 18, subtle).apply {
+            typeface = field.typeface
+            textDirection = View.TEXT_DIRECTION_LTR
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        addView(bracket, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(12) })
+        addView(field, LinearLayout.LayoutParams(0, WRAP, 1f))
+        // The empty hint starts at the first digit. Once filled, the opening
+        // bracket is part of the local number so copying all text still works.
+        field.watchPhone { empty ->
+            bracket.text = if (empty) "(" else ""
+        }
+        if (savedNumber.isNotEmpty()) field.setText(savedNumber)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setOnClickListener {
+            if (field.requestFocus()) {
+                field.post { field.windowInsetsController?.show(WindowInsets.Type.ime()) }
+            }
         }
     }
 

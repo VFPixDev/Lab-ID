@@ -146,16 +146,12 @@ internal class Login(
             space(26)
             val submit = button(if (phone) "Получить код" else "Продолжить") {}
             val field = input(
-                if (phone) "+7 (000) 000-00-00" else if (password) "Пароль" else "Код подтверждения",
+                if (phone) "000) 000-00-00" else if (password) "Пароль" else "Код подтверждения",
                 if (phone) InputType.TYPE_CLASS_PHONE else if (password)
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_NUMBER,
-                if (phone) 24 else if (password) 512 else otpLength
+                if (phone) 64 else if (password) 512 else otpLength
             ) { submit.performClick() }
-            if (phone && phoneNumber.isNotEmpty()) {
-                field.setText(phoneNumber)
-                field.setSelection(phoneNumber.length)
-            }
-            addView(field, MATCH, WRAP)
+            addView(if (phone) phoneRow(field, phoneNumber) else field, MATCH, WRAP)
             space(16)
             addView(submit, MATCH, WRAP)
             if (stage == Step.OTP) {
@@ -201,7 +197,7 @@ internal class Login(
                 val now = SystemClock.elapsedRealtime()
                 if (phone) {
                     val number = normalizePhone(raw)
-                    if (number == null) { status.text = "Введите полный номер телефона."; return@setOnClickListener }
+                    if (number == null) { status.setText(R.string.invalid_phone); return@setOnClickListener }
                     if (now < cooldown) {
                         status.text = resources.getString(R.string.cooldown, (cooldown - now + 999) / 1000)
                         return@setOnClickListener

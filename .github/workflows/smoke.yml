@@ -179,3 +179,5 @@ jobs:
           done
           echo "::error::Android login controls did not appear"
           exit 1
+      - name: Check Android phone field focus, first digit and deletion
+        run: python3 android/tests/phone-emulator.py

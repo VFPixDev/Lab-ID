@@ -1,4 +1,5 @@
 <resources>
+    <string name="invalid_phone">Введите 10 цифр номера после +7.</string>
     <string name="otp_hint">Проверьте СМС и сообщения MAX. Введите %1$d-значный код.</string>
     <string name="cooldown">Повторный запрос через %1$d с.</string>
     <string name="resend">Запросить снова</string>
