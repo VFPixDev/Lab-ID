@@ -50,12 +50,16 @@ jobs:
       - name: Boot empty Android emulator
         run: |
           sudo chown "$USER" /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/platform-tools/adb" start-server
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lab --package "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -avd lab -no-window -no-snapshot -no-boot-anim -noaudio -gpu software > "$RUNNER_TEMP/emulator.log" 2>&1 &
       - run: cd android && ./gradlew --no-daemon assembleDebug
       - name: Check activity and login controls without sending data
         run: |
+          trap 'tail -40 "$RUNNER_TEMP/emulator.log"' ERR
           timeout 240 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb install android/app/build/outputs/apk/debug/app-debug.apk
@@ -63,7 +67,14 @@ jobs:
           adb shell am start -W -n ru.pixdev.labid/.MainActivity
           sleep 5
           adb shell pidof ru.pixdev.labid
-          adb shell uiautomator dump /sdcard/ui.xml
-          adb exec-out cat /sdcard/ui.xml > "$RUNNER_TEMP/ui.xml"
-          grep -q 'Получить код' "$RUNNER_TEMP/ui.xml"
-          grep -q 'QR' "$RUNNER_TEMP/ui.xml"
+          for attempt in 1 2 3 4; do
+            adb shell uiautomator dump /sdcard/ui.xml
+            adb exec-out cat /sdcard/ui.xml > "$RUNNER_TEMP/ui.xml"
+            if grep -q 'Получить код' "$RUNNER_TEMP/ui.xml" && grep -q 'QR' "$RUNNER_TEMP/ui.xml"; then
+              exit 0
+            fi
+            echo "Waiting for login controls, attempt $attempt"
+            sleep 2
+          done
+          echo "::error::Android login controls did not appear"
+          exit 1
