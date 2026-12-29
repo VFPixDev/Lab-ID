@@ -22,7 +22,9 @@ jobs:
           package-manager-cache: false
       - run: npm ci && npm test && npm run check
       - run: docker compose config --quiet
-      - run: node --test ios/tests/*.test.mjs
+      - run: node --test ios/tests/*.test.mjs android/tests/*.test.mjs
+      - name: Verify shared protocol fixtures
+        run: node ios/tests/vectors.mjs && git diff --exit-code -- ios/tests/protocol-vectors.json
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgnustep-base-dev clang
       - run: for suite in ios/tests/run-*.sh; do sh "$suite"; done
 
@@ -71,6 +73,10 @@ jobs:
         run: |
           version=$(python3 -c 'import plistlib; print(plistlib.load(open("../ios/LabID/Info.plist","rb"))["CFBundleShortVersionString"])')
           ./gradlew --no-daemon -PversionCode=$((GITHUB_RUN_NUMBER+12)) -PversionName="$version" testDebugUnitTest lintDebug assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          for asset in app/src/main/assets/*.js ../ios/Resources/native-{bridge,storage}.js; do
+            unzip -p "$apk" "assets/$(basename "$asset")" | cmp - "$asset"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android

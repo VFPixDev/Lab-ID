@@ -338,6 +338,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        login?.pause()
         ui.concealed = true
         active = false
         brightness(false)

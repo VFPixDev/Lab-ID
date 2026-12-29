@@ -21,7 +21,7 @@ internal class Audit {
     private val id = UUID.randomUUID().toString().take(8)
     private val entries = ArrayDeque<String>()
     fun report() = synchronized(entries) { entries.joinToString("\n") }
-    enum class Event { OPEN, REQUEST, RESPONSE, REFUSAL, CLOSE, API, API_ERROR, LOCK, SAVE, LOGOUT, WEB, ERROR }
+    enum class Event { OPEN, REQUEST, RESPONSE, REFUSAL, CLOSE, API, API_ERROR, LOCK, SAVE, LOGOUT, WEB, ERROR, CAPTCHA_OPEN, CAPTCHA_RETURN }
     fun event(name: Event, code: Int = 0, began: Long = 0) {
         val duration = if (began == 0L) 0L else SystemClock.elapsedRealtime() - began
         val entry = "$id $name code=$code elapsedMs=$duration"

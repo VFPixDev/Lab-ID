@@ -1,3 +1,4 @@
 <resources>
     <string name="cooldown">Повторный запрос через %1$d с.</string>
+    <string name="resend">Запросить снова</string>
 </resources>

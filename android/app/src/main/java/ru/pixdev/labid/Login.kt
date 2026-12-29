@@ -4,7 +4,6 @@ import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.widget.ImageView
-import android.widget.LinearLayout
 import kotlinx.coroutines.*
 
 internal suspend fun MaxSession.connect(device: String, ui: Screens, token: String? = null) {
@@ -21,7 +20,10 @@ internal class Login(
     private var session: MaxSession? = null
     private var busy = false
     private var saving = false
+    private var phoneNumber = ""
     private var cooldown = 0L
+    private var resendCountdown: Job? = null
+    private var checkingCaptcha = false
     private var validUntil = 0L
     private var otpLength = 6
     private var step = Step.PHONE
@@ -31,6 +33,8 @@ internal class Login(
 
     fun close() {
         saving = false
+        checkingCaptcha = false
+        resendCountdown = null
         scope.cancel()
         session?.close()
         session = null
@@ -43,6 +47,11 @@ internal class Login(
         close()
         scope = MainScope()
         form(Step.PHONE, error = error)
+    }
+
+    fun pause() {
+        // A web result delivered behind another app must never initiate an SMS.
+        if (checkingCaptcha) reset(Failure.CAPTCHA_CANCEL.description)
     }
 
     fun resume() {
@@ -59,14 +68,17 @@ internal class Login(
     private fun runStep(task: suspend () -> Unit) {
         if (busy) return
         busy = true
-        scope.launch {
+        resendCountdown?.cancel()
+        val attempt = scope
+        attempt.launch {
             try { task() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
+                if (attempt !== scope || !isActive) return@launch
                 val issue = (e as? LabError)?.reason ?: Failure.FORMAT
                 log.event(Audit.Event.ERROR, issue.ordinal)
                 reset(issue.description)
-            } finally { busy = false }
+            } finally { if (scope === attempt) busy = false }
         }
     }
 
@@ -75,6 +87,36 @@ internal class Login(
         session = socket
         socket.connect(vault.device, ui)
         return socket
+    }
+
+    private fun requestCode(number: String, resend: Boolean) = runStep {
+        phoneNumber = number
+        ui.progress("Запрашиваем код в MAX…")
+        val socket = if (resend) requireNotNull(session) else connect()
+        val code = requestPhoneCode(number, resend, SystemClock::elapsedRealtime, request = { operation, fields ->
+            currentCoroutineContext().ensureActive()
+            if (session !== socket || ui.concealed) fail(Failure.CAPTCHA_CANCEL)
+            if (operation == 224) {
+                // MAX rejected the previous attempt without issuing an OTP.
+                checkingCaptcha = true
+                cooldown = 0
+            } else {
+                checkingCaptcha = false
+                cooldown = SystemClock.elapsedRealtime() + 60_000
+            }
+            socket.request(operation, fields)
+        }, verify = { url ->
+            val start = SystemClock.elapsedRealtime()
+            log.event(Audit.Event.CAPTCHA_OPEN)
+            val token = try { CaptchaPage(ui, url).show() }
+            finally { log.event(Audit.Event.CAPTCHA_RETURN, began = start) }
+            ui.progress("Запрашиваем код в MAX…")
+            token
+        })
+        otpLength = code.length
+        cooldown = code.retryAt
+        validUntil = code.expires
+        form(Step.OTP, code.token)
     }
 
     private fun form(stage: Step, challenge: String = "", error: String? = null): Unit = with(ui) {
@@ -109,9 +151,33 @@ internal class Login(
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_NUMBER,
                 if (phone) 24 else if (password) 512 else otpLength
             ) { submit.performClick() }
+            if (phone && phoneNumber.isNotEmpty()) {
+                field.setText(phoneNumber)
+                field.setSelection(phoneNumber.length)
+            }
             addView(field, MATCH, WRAP)
             space(16)
             addView(submit, MATCH, WRAP)
+            if (stage == Step.OTP) {
+                val resend = button("Запросить снова", false) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= validUntil) reset(Failure.EXPIRED.description)
+                    else if (now >= cooldown) requestCode(phoneNumber, true)
+                }
+                space(12)
+                addView(resend, MATCH, WRAP)
+                resendCountdown = scope.launch {
+                    while (isActive) {
+                        val left = cooldown - SystemClock.elapsedRealtime()
+                        if (left <= 0L) break
+                        resend.isEnabled = false
+                        resend.text = resources.getString(R.string.cooldown, (left + 999) / 1000)
+                        delay(minOf(left, 1000L))
+                    }
+                    resend.isEnabled = true
+                    resend.setText(R.string.resend)
+                }
+            }
             space(12)
             addView(button(if (phone) "Войти по QR-коду" else "Другой способ входа", false) {
                 if (phone) startQr() else reset()
@@ -140,17 +206,7 @@ internal class Login(
                         status.text = resources.getString(R.string.cooldown, (cooldown - now + 999) / 1000)
                         return@setOnClickListener
                     }
-                    runStep {
-                        progress("Запрашиваем код в MAX…")
-                        val socket = connect()
-                        cooldown = SystemClock.elapsedRealtime() + 60_000
-                        val result = socket.request(17, mapOf("phone" to number, "type" to "START_AUTH", "language" to "ru"))
-                        require("callOutParams" !in result)
-                        otpLength = (result["codeLength"] as? Number)?.toInt() ?: 6
-                        require(otpLength in 4..8)
-                        validUntil = SystemClock.elapsedRealtime() + 600_000
-                        form(Step.OTP, result.text("token"))
-                    }
+                    requestCode(number, false)
                 } else {
                     if (now >= validUntil) { reset(Failure.EXPIRED.description); return@setOnClickListener }
                     if (raw.isEmpty() || (!password && (raw.length != otpLength || raw.any { it !in '0'..'9' }))) {
