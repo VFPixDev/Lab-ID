@@ -234,11 +234,10 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  field.accessibilityLabel=phone?@"Номер телефона MAX, код страны плюс семь":code?@"Код подтверждения":@"Пароль MAX";
  field.accessibilityIdentifier=[@"login." stringByAppendingString:stage];
  if(phone){
-  NSMutableAttributedString *mask=[[NSMutableAttributedString alloc]initWithString:@"+7  │  (000) 000-00-00"
-   attributes:@{NSForegroundColorAttributeName:UIColor.secondaryLabelColor}];
-  [mask addAttribute:NSForegroundColorAttributeName value:UIColor.labelColor range:NSMakeRange(0,2)];
-  [mask addAttribute:NSForegroundColorAttributeName value:UIColor.separatorColor range:NSMakeRange(4,1)];
-  field.attributedPlaceholder=mask;
+  field.semanticContentAttribute=UISemanticContentAttributeForceLeftToRight;
+  field.textAlignment=NSTextAlignmentLeft;
+  field.accessibilityHint=@"Введите десять цифр без кода страны.";
+  [self updatePhonePrefix:field];
  }else field.placeholder=code?@"Код подтверждения":@"Пароль";
  [field.heightAnchor constraintGreaterThanOrEqualToConstant:56].active=YES;
  [self.form addArrangedSubview:field];[self.form setCustomSpacing:16 afterView:field];
@@ -271,7 +270,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  @"captcha_cancelled":@"Проверка отменена. Чтобы продолжить, запросите код ещё раз.",
  @"captcha_expired":@"Время проверки истекло. Запросите код ещё раз.",
  @"phone_code_expired":@"Время входа истекло. Запросите новый код.",
- @"native_auth_connection_changed":@"Соединение с MAX прервалось. Запросите код ещё раз.",@"password2fa.wrong":@"Неверный пароль MAX.",@"invalid_phone":@"Введите полный номер: +7 и 10 цифр.",@"already_authenticated":@"Сохранён вход. В меню выберите «Обновить ID» или явно выйдите перед новым входом.",@"storage_failed":@"Защищённые данные недоступны. Повторите запуск после разблокировки телефона.",@"invalid_callback":@"Формат возврата не распознан. Ссылка не отправлена. Скачайте безопасный отчёт в меню.",@"native_photo_not_started":@"Нет активного создания фото. Начните переход из оригинального ID.",@"callback_state_mismatch":@"Возврат не соответствует текущему подключению Госуслуг.",@"biometry_token_not_found":@"Ключ ID недоступен. Используйте ПИН-код в оригинальном ID, затем настройте Face ID.",@"qr_expired":@"QR истёк. Запросите новый.",@"biometry_denied":@"Face ID не подтверждён. Можно повторить проверку.",@"biometry_unavailable":@"Face ID недоступен на этом устройстве. Используйте ПИН-код на странице ID."};NSString *safe=LabSafeError(error);NSDictionary *transport=@{@"invalid_frame":@"Не удалось разобрать ответ MAX. Скачайте отчёт в меню.",@"max_connection_failed":@"Не удалось подключиться к MAX. Проверьте сеть и повторите попытку.",@"max_disconnected":@"Соединение с MAX прервалось. Повторите попытку.",@"max_not_connected":@"Нет соединения с MAX. Повторите попытку.",@"max_timeout":@"MAX не ответил вовремя. Повторите попытку.",@"invalid_qr_response":@"MAX вернул неподдерживаемый формат QR. Скачайте отчёт в меню.",@"auth.code-invalid":@"Неверный код подтверждения.",@"auth.token-expired":@"Сессия MAX истекла. Выйдите через меню и войдите снова.",@"auth.session-revoked":@"Вход отозван в MAX. Выйдите через меню и войдите снова."};NSString *sessionHint=LabSessionMessage(safe);
+ @"native_auth_connection_changed":@"Соединение с MAX прервалось. Запросите код ещё раз.",@"password2fa.wrong":@"Неверный пароль MAX.",@"invalid_phone":@"Введите 10 цифр номера после +7.",@"already_authenticated":@"Сохранён вход. В меню выберите «Обновить ID» или явно выйдите перед новым входом.",@"storage_failed":@"Защищённые данные недоступны. Повторите запуск после разблокировки телефона.",@"invalid_callback":@"Формат возврата не распознан. Ссылка не отправлена. Скачайте безопасный отчёт в меню.",@"native_photo_not_started":@"Нет активного создания фото. Начните переход из оригинального ID.",@"callback_state_mismatch":@"Возврат не соответствует текущему подключению Госуслуг.",@"biometry_token_not_found":@"Ключ ID недоступен. Используйте ПИН-код в оригинальном ID, затем настройте Face ID.",@"qr_expired":@"QR истёк. Запросите новый.",@"biometry_denied":@"Face ID не подтверждён. Можно повторить проверку.",@"biometry_unavailable":@"Face ID недоступен на этом устройстве. Используйте ПИН-код на странице ID."};NSString *safe=LabSafeError(error);NSDictionary *transport=@{@"invalid_frame":@"Не удалось разобрать ответ MAX. Скачайте отчёт в меню.",@"max_connection_failed":@"Не удалось подключиться к MAX. Проверьте сеть и повторите попытку.",@"max_disconnected":@"Соединение с MAX прервалось. Повторите попытку.",@"max_not_connected":@"Нет соединения с MAX. Повторите попытку.",@"max_timeout":@"MAX не ответил вовремя. Повторите попытку.",@"invalid_qr_response":@"MAX вернул неподдерживаемый формат QR. Скачайте отчёт в меню.",@"auth.code-invalid":@"Неверный код подтверждения.",@"auth.token-expired":@"Сессия MAX истекла. Выйдите через меню и войдите снова.",@"auth.session-revoked":@"Вход отозван в MAX. Выйдите через меню и войдите снова."};NSString *sessionHint=LabSessionMessage(safe);
  if(![self.core hasLogin]&&[@[@"login.token",@"auth.session-revoked",@"auth.token-expired"]containsObject:safe])
   sessionHint=@"MAX не принял подтверждение входа. Начните вход заново.";
  NSString *text=m[safe]?:sessionHint?:transport[safe]?:([safe hasPrefix:@"ERROR_"]?[@"MAX отклонил привязку: "stringByAppendingString:safe]:@"Не удалось завершить действие. Повторите попытку или скачайте отчёт в меню.");self.status.text=text;self.settings.lastError=text;self.settings.navigationController.tabBarItem.badgeValue=@"!";[(LabShellController *)self.tabBarController refreshTabs];[self.core log:@"native.action_failed" fields:@{@"status":@"failed",@"reason":safe}];if(!self.form.hidden){
@@ -286,7 +285,33 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  }
  [self toast:text];
 }
-- (BOOL)textField:(UITextField *)f shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)replacement{if(![self.stage isEqual:@"phone"])return YES;NSString *raw=[f.text stringByReplacingCharactersInRange:range withString:replacement];NSString *d=[[raw componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if(d.length==11&&([d hasPrefix:@"8"]||[d hasPrefix:@"7"]))d=[d substringFromIndex:1];else if([raw hasPrefix:@"+7"]&&[d hasPrefix:@"7"])d=[d substringFromIndex:1];if(replacement.length==0&&range.length>0){NSString *old=[[f.text componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if([old hasPrefix:@"7"])old=[old substringFromIndex:1];if([d isEqual:old]&&d.length){NSString *head=[f.text substringToIndex:range.location];NSUInteger before=[[[head componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""]length];NSUInteger index=MIN(d.length-1,before>=2?before-2:0);d=[d stringByReplacingCharactersInRange:NSMakeRange(index,1) withString:@""];}}if(d.length>10)return NO;NSString *s=@"+7";if(d.length)s=[s stringByAppendingFormat:@" (%@",[d substringToIndex:MIN(3,d.length)]];if(d.length>=3)s=[s stringByAppendingString:@")"];if(d.length>3)s=[s stringByAppendingFormat:@" %@",[d substringWithRange:NSMakeRange(3,MIN(3,d.length-3))]];if(d.length>6)s=[s stringByAppendingFormat:@"-%@",[d substringWithRange:NSMakeRange(6,MIN(2,d.length-6))]];if(d.length>8)s=[s stringByAppendingFormat:@"-%@",[d substringFromIndex:8]];f.text=d.length?s:@"";return NO;}
+- (void)updatePhonePrefix:(UITextField *)field {
+ // The opening bracket belongs to the hint when empty and to the formatted
+ // number when filled. The first digit and the initial caret share one origin.
+ BOOL empty=!field.text.length;
+ UILabel *prefix=[UILabel new];
+ prefix.isAccessibilityElement=NO;prefix.userInteractionEnabled=NO;
+ prefix.font=field.font;prefix.adjustsFontForContentSizeCategory=YES;
+ NSMutableAttributedString *label=[[NSMutableAttributedString alloc]initWithString:empty?@"\u2003+7  │  (":@"\u2003+7  │  \u200B"
+   attributes:@{NSForegroundColorAttributeName:UIColor.labelColor}];
+ [label addAttribute:NSForegroundColorAttributeName value:UIColor.separatorColor range:[label.string rangeOfString:@"│"]];
+ if(empty)[label addAttribute:NSForegroundColorAttributeName value:UIColor.secondaryLabelColor range:[label.string rangeOfString:@"("]];
+ prefix.attributedText=label;[prefix sizeToFit];field.leftView=prefix;
+ field.attributedPlaceholder=[[NSAttributedString alloc]initWithString:@"000) 000-00-00"
+   attributes:@{NSForegroundColorAttributeName:UIColor.secondaryLabelColor}];
+}
+- (BOOL)textField:(UITextField *)field shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)replacement {
+ if(field!=self.field||![self.stage isEqual:@"phone"])return YES;
+ NSString *previous=field.text?:@"";
+ NSUInteger caret=0;
+ NSString *next=LabPhoneEdit(previous,range,replacement,&caret);
+ if(!next)return NO;
+ field.text=next;
+ if((previous.length==0)!=(next.length==0))[self updatePhonePrefix:field];
+ UITextPosition *position=[field positionFromPosition:field.beginningOfDocument offset:(NSInteger)caret];
+ if(position)field.selectedTextRange=[field textRangeFromPosition:position toPosition:position];
+ return NO;
+}
 - (void)resetLogin{[self cancelPhoneAttempt];self.authPhone=nil;self.authNeedsOpenID=NO;LabQRCancel(&_qrFlow);[self endAuthBackground];[self hideNative];[self.nativeCard suspend];[self.qrTimer invalidate];self.qrTimer=nil;self.authToken=nil;self.challenge=nil;self.authUntil=nil;self.qrTrack=nil;self.qrLink=nil;self.busy=NO;[self loginForm:[self.core hasLogin]?@"restore":@"phone"];}
 - (void)cancelPhoneAttempt {
  [self.phoneAttempt cancel];self.phoneAttempt=nil;
@@ -423,9 +448,9 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  if(self.busy)return;
  NSString *stage=self.stage,*input=self.field.text?:@"";
  if([stage isEqual:@"phone"]){
-  NSString *digits=[[input componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];
-  if(digits.length!=11||![digits hasPrefix:@"7"]){[self showError:@"invalid_phone"];return;}
-  [self requestCode:[@"+"stringByAppendingString:digits] resend:NO];return;
+  NSString *number=LabPhoneDestination(input);
+  if(!number){[self showError:@"invalid_phone"];return;}
+  [self requestCode:number resend:NO];return;
  }
  if([self.authUntil timeIntervalSinceNow]<=0){[self expiredCode];return;}
  if([stage isEqual:@"code"]&&(input.length!=(NSUInteger)self.codeLength||[input rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location!=NSNotFound)){
@@ -908,6 +933,12 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  self.entryPending=YES;[self.autoReply suspend];[self.nativeCard suspend];self.backgroundAt=LabElapsedNow();self.unlockAttempted=NO;self.unlockBusy=NO;self.lockGeneration++;self.unlockApproved=NO;[self.unlockContext invalidate];self.unlockContext=nil;BOOL retained=[self beginAuthBackground];if(retained)[self armAuthBackgroundDeadline];else{LabQRStop(&self->_qrFlow,self.qrFlow.revision,LabQRBackgroundStopReason(&self->_qrFlow,LabElapsedNow()));[self.core close];}[self.core log:@"native.background" fields:@{@"qrPending":@(self.qrTrack!=nil),@"authGraceGranted":@(retained),@"connectionReady":@(self.core.activeConnectionID!=0)}];}
 - (void)active {
  [self.core setTransportActive:YES];[self endAuthBackground];
+#if TARGET_OS_SIMULATOR
+ // UI smoke test on a fresh simulator. No number is entered or submitted.
+ if([NSProcessInfo.processInfo.arguments containsObject:@"-LabFocusPhone"]&&[self.stage isEqual:@"phone"]){
+  [self.field becomeFirstResponder];
+ }
+#endif
  if(self.qrFlow.phase!=LabQRStopped)self.authBackgroundStopCause=nil;
  [self.core log:@"native.foreground" fields:@{@"qrPending":@(self.qrTrack!=nil)}];
  if(self.unlockApproved){[self finishUnlock];return;}

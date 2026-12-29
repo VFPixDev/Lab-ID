@@ -4,6 +4,50 @@
 #import <CoreFoundation/CoreFoundation.h>
 #endif
 
+static NSString *PhoneDigits(NSString *text) {
+    NSCharacterSet *other=[[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet];
+    return [[text componentsSeparatedByCharactersInSet:other] componentsJoinedByString:@""];
+}
+
+NSString *LabPhoneDestination(NSString *local) {
+    NSString *digits=PhoneDigits(local);
+    return digits.length==10?[@"+7" stringByAppendingString:digits]:nil;
+}
+
+NSString *LabPhoneEdit(NSString *text, NSRange range, NSString *replacement, NSUInteger *caret) {
+    if(range.location>text.length||range.length>text.length-range.location||replacement.length>64)return nil;
+    NSString *insert=PhoneDigits(replacement);
+    NSString *clean=[replacement stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    BOOL international=[clean hasPrefix:@"+"];
+    if(international&&![insert hasPrefix:@"7"])return nil;
+    if(international||(insert.length==11&&([insert hasPrefix:@"7"]||[insert hasPrefix:@"8"])))
+        insert=[insert substringFromIndex:1];
+    if(replacement.length&&!insert.length)return nil;
+    // AutoFill can insert the entire number while an earlier attempt is still in the field.
+    if(insert.length==10)range=NSMakeRange(0,text.length);
+    NSString *digits=PhoneDigits(text);
+    NSUInteger start=PhoneDigits([text substringToIndex:range.location]).length;
+    NSUInteger count=PhoneDigits([text substringWithRange:range]).length;
+    if(!replacement.length&&range.length&&!count&&start){
+        // Backspace over a separator should delete the preceding digit.
+        start--;count=1;
+    }
+    digits=[digits stringByReplacingCharactersInRange:NSMakeRange(start,count) withString:insert];
+    if(digits.length>10)return nil;
+    NSMutableString *result=[NSMutableString string];
+    NSUInteger position=0;
+    for(NSUInteger i=0;i<digits.length;i++){
+        if(i==0)[result appendString:@"("];
+        if(i==3)[result appendString:@" "];
+        if(i==6||i==8)[result appendString:@"-"];
+        if(i==start+insert.length)position=result.length;
+        [result appendString:[digits substringWithRange:NSMakeRange(i,1)]];
+        if(i==2)[result appendString:@")"];
+    }
+    if(caret)*caret=start+insert.length==digits.length?result.length:position;
+    return result;
+}
+
 static BOOL Number(id v) {
     if(![v isKindOfClass:NSNumber.class]||!isfinite([v doubleValue]))return NO;
 #ifdef __APPLE__

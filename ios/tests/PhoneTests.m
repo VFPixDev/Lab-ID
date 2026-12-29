@@ -4,6 +4,38 @@
 #define CHECK(...) do{count++;if(!(__VA_ARGS__)){fprintf(stderr,"phone test failed at %d\n",__LINE__);return 1;}}while(0)
 int main(void){@autoreleasepool{
  int count=0;
+ // The +7 prefix never participates in selections or backspace.
+ NSUInteger caret=0;
+ NSString *local=@"",*digits=@"9000000000",*formatted=@"(900) 000-00-00";
+ for(NSUInteger i=0;i<digits.length;i++){
+  local=LabPhoneEdit(local,NSMakeRange(caret,0),[digits substringWithRange:NSMakeRange(i,1)],&caret);
+  CHECK(caret==local.length);
+  if(i==0)CHECK([local isEqual:@"(9"]);
+  if(i==2)CHECK([local isEqual:@"(900)"]);
+  if(i<9)CHECK(!LabPhoneDestination(local));
+ }
+ CHECK([local isEqual:formatted]);
+ CHECK([LabPhoneDestination(local)isEqual:@"+79000000000"]);
+ CHECK(!LabPhoneEdit(local,NSMakeRange(caret,0),@"2",NULL));
+ for(NSUInteger i=10;i>0;i--){
+  CHECK(caret>0);
+  local=LabPhoneEdit(local,NSMakeRange(caret-1,1),@"",&caret);
+  CHECK(caret==local.length);
+ }
+ CHECK([local isEqual:@""]&&caret==0);
+ for(NSString *paste in @[@"+7 (900) 000-00-00",@"+79000000000",@"79000000000",@"8 (900) 000-00-00",@"9000000000"]){
+  NSString *value=LabPhoneEdit(@"(12",NSMakeRange(3,0),paste,&caret);
+  CHECK([value isEqual:formatted]&&caret==formatted.length);
+  CHECK([LabPhoneDestination(value)isEqual:@"+79000000000"]);
+ }
+ CHECK([LabPhoneEdit(formatted,NSMakeRange(2,1),@"4",&caret)isEqual:@"(940) 000-00-00"]&&caret==3);
+ CHECK([LabPhoneEdit(formatted,NSMakeRange(9,1),@"",&caret)isEqual:@"(900) 000-00-0"]&&caret==8);
+ CHECK([LabPhoneEdit(formatted,NSMakeRange(0,formatted.length),@"",&caret)isEqual:@""]&&caret==0);
+ CHECK([LabPhoneDestination(LabPhoneEdit(@"",NSMakeRange(0,0),@"7000000000",NULL))isEqual:@"+77000000000"]);
+ CHECK(!LabPhoneEdit(@"",NSMakeRange(0,0),@"+19000000000",NULL));
+ CHECK(!LabPhoneEdit(@"",NSMakeRange(NSNotFound,1),@"9",NULL));
+ CHECK(!LabPhoneEdit(@"",NSMakeRange(0,0),@"9000000000000",NULL));
+ CHECK(!LabPhoneDestination(@"(900) 000-00-0"));
  NSString *number=@"+70000000000";
  NSString *good=@"https://id.vk.ru/not_robot_captcha?sid=synthetic%2Btest&opaque=value";
  NSURL *page=LabCaptchaURL(good);

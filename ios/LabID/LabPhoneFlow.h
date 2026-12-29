@@ -1,5 +1,9 @@
 #import <Foundation/Foundation.h>
 
+// The editable part contains only the national number. The country code is a fixed accessory.
+NSString *LabPhoneEdit(NSString *text, NSRange range, NSString *replacement, NSUInteger *caret);
+NSString *LabPhoneDestination(NSString *local);
+
 // Each instance belongs to a single explicit user action and one MAX socket.
 // It never stores the CAPTCHA token.
 @interface LabPhoneAttempt : NSObject {

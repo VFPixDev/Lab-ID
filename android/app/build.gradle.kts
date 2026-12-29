@@ -9,8 +9,8 @@ android {
         applicationId = "ru.pixdev.labid"
         minSdk = 30
         targetSdk = 37
-        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 26
-        versionName = providers.gradleProperty("versionName").orNull ?: "1.3.2"
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 28
+        versionName = providers.gradleProperty("versionName").orNull ?: "1.3.3"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

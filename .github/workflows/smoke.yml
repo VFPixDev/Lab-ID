@@ -37,10 +37,18 @@ jobs:
           sleep 6
           xcrun simctl io "$UDID" screenshot iphone.png
           xcrun simctl terminate "$UDID" ru.pixdev.labid
+          xcrun simctl launch "$UDID" ru.pixdev.labid -LabFocusPhone
+          sleep 5
+          # Capture several phases of the blinking caret on the empty field.
+          for frame in 1 2 3; do
+            xcrun simctl io "$UDID" screenshot "iphone-focus-$frame.png"
+            sleep 0.25
+          done
+          xcrun simctl terminate "$UDID" ru.pixdev.labid
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simulator-login
-          path: iphone.png
+          path: iphone*.png
           retention-days: 3
   android:
     runs-on: ubuntu-24.04
