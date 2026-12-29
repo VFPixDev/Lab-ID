@@ -9,11 +9,14 @@ test('XHR JSON empty or malformed response stays a successful HTTP response with
 test('aborted XHR ignores its result and can be opened for a new request',async()=>{const h=host(),xhr=new h.window.XMLHttpRequest();let loaded=0;xhr.onload=()=>loaded++;xhr.open('GET','https://ext-api.max.ru/v3/digital-id/config');const cancelled=xhr.send();const old=h.native[0];xhr.abort();xhr.open('GET','https://ext-api.max.ru/v3/digital-id/config');const next=xhr.send();h.window.__labReply(old.id,{status:200,body:'private-old-response'},null,old.page);await cancelled;assert.equal(loaded,0);h.respond('new-response');await next;assert.equal(loaded,1);assert.equal(xhr.responseText,'new-response');});
 test('missing protected token exposes the official PIN recovery code; response from another page is ignored',async()=>{const h=host();h.window.WebViewHandler.postEvent('WebAppBiometryRequestAuth','{"requestId":"synthetic"}');const m=h.native[0];h.window.__labReply(m.id,{token:'wrong-page-token'},null,'wrong-page');assert.equal(h.replies.length,0);h.window.__labReply(m.id,null,'biometry_token_not_found',m.page);await new Promise(r=>setImmediate(r));assert.equal(h.replies[0][1].error.code,'client.biometry_request_auth.token_not_found');});
 
-test('appearance messages contain no DOM values and coalesce layout changes without reply promises',async()=>{
- let observer,observed,disconnected=false;const events={};
- const document={readyState:'complete',documentElement:{},addEventListener:(n,f)=>events[n]=f,removeEventListener:n=>delete events[n],get body(){throw Error('identity DOM must not be read');}};
- class MutationObserver{constructor(fn){observer=fn;}observe(element,options){observed=options;}disconnect(){disconnected=true;}}
- const h=host({document,MutationObserver});observer();observer();events.scroll();await new Promise(r=>setTimeout(r,500));assert.equal(h.native.length,1);assert.equal(h.native[0].action,'surface');assert.equal(h.native[0].id,0);assert.deepEqual(JSON.parse(JSON.stringify(h.native[0].args)),{});assert.deepEqual(Array.from(observed.attributeFilter),['class','style']);observer();h.lifecycle.pagehide();await new Promise(r=>setTimeout(r,500));assert.equal(h.native.length,1);assert.equal(disconnected,true);
+test('OLED chrome does not observe scrolling or sample page content',()=>{
+ const events=[];
+ const document={readyState:'complete',documentElement:{},addEventListener:name=>events.push(name)};
+ class MutationObserver{constructor(){throw Error('Appearance must not observe the page');}}
+ const h=host({document,MutationObserver});
+ assert.equal(events.includes('scroll'),false);
+ assert.equal(h.native.length,0);
+ h.lifecycle.pagehide();
 });
 
 function fakeTimers(){let next=0;const timers=new Map();return {timers,setTimeout:(fn,ms)=>{const id=++next;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id)};}

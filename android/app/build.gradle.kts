@@ -1,15 +1,14 @@
 plugins {
-    id("com.android.application") version "8.11.1"
-    id("org.jetbrains.kotlin.android") version "2.2.21"
+    id("com.android.application") version "9.5.3"
 }
 
 android {
     namespace = "ru.pixdev.labid"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "ru.pixdev.labid"
         minSdk = 30
-        targetSdk = 36
+        targetSdk = 37
         versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 13
         versionName = providers.gradleProperty("versionName").orNull ?: "1.3.0"
     }
@@ -21,22 +20,39 @@ android {
 kotlin { jvmToolchain(21); compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 // Keep a single copy of the message contract and the storage allowlist on both platforms.
-val bridgeAssets by tasks.registering(Sync::class) {
-    from(rootProject.file("../ios/Resources")) {
-        include("native-bridge.js", "native-storage.js")
+abstract class CopyBridgeAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val scripts: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copyScripts() {
+        check(scripts.files.all { it.isFile })
+        files.sync { from(scripts); into(output) }
     }
-    into(layout.buildDirectory.dir("generated/bridge"))
 }
-android.sourceSets["main"].assets.srcDir(bridgeAssets)
-tasks.named("preBuild").configure { dependsOn(bridgeAssets) }
+
+androidComponents.onVariants { variant ->
+    val copy = tasks.register<CopyBridgeAssets>("copy${variant.name.replaceFirstChar { it.uppercase() }}Bridge") {
+        scripts.from(rootProject.file("../ios/Resources/native-bridge.js"),
+            rootProject.file("../ios/Resources/native-storage.js"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(copy, CopyBridgeAssets::output)
+}
 
 dependencies {
-    implementation("androidx.activity:activity:1.11.0")
-    implementation("androidx.core:core-ktx:1.17.0")
-    implementation("androidx.webkit:webkit:1.16.0")
-    implementation("com.squareup.okhttp3:okhttp:5.3.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("com.google.zxing:core:3.5.4")
+    implementation("androidx.activity:activity:1.13.1")
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.webkit:webkit:1.18.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("com.google.zxing:core:3.6.0")
     implementation("org.msgpack:msgpack-core:0.9.15")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")

@@ -5,6 +5,11 @@ if not __debug__:
 root = pathlib.Path(__file__).resolve().parent
 expected = plistlib.loads((root / 'LabID/Info.plist').read_bytes())
 archive = pathlib.Path(sys.argv[1])
+if len(sys.argv) == 3:
+    # CI increments both mobile build numbers without editing the source branch.
+    if not sys.argv[2].isdecimal():
+        raise ValueError("Expected numeric build number")
+    expected['CFBundleVersion'] = sys.argv[2]
 with zipfile.ZipFile(archive) as package:
     assert package.testzip() is None
     assert all((name == 'Payload/' or name.startswith('Payload/LabID.app/')) and '..' not in pathlib.PurePosixPath(name).parts for name in package.namelist())
@@ -57,4 +62,4 @@ with zipfile.ZipFile(archive) as package:
     assert not any('/SafariServices.framework/' in name for name in libraries)
     assert 'Payload/LabID.app/native-bridge.js' in package.namelist()
     assert not signature
-    print(json.dumps({'bundleId': info['CFBundleIdentifier'], 'version': info['CFBundleShortVersionString'], 'architecture': 'arm64', 'minimumIOS': info['MinimumOSVersion'], 'files': len(package.namelist()), 'embeddedProvisioning': False, 'machCodeSignature': signature, 'frameworks': libraries, 'bytes': archive.stat().st_size, 'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()}, indent=2))
+    print(json.dumps({'bundleId': info['CFBundleIdentifier'], 'version': info['CFBundleShortVersionString'], 'build': info['CFBundleVersion'], 'architecture': 'arm64', 'minimumIOS': info['MinimumOSVersion'], 'files': len(package.namelist()), 'embeddedProvisioning': False, 'machCodeSignature': signature, 'frameworks': libraries, 'bytes': archive.stat().st_size, 'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()}, indent=2))

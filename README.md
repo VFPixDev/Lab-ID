@@ -38,7 +38,7 @@ QR для входа и QR для предъявления ID выполняют
 
 | Направление | Документация |
 | --- | --- |
-| UIKit · Objective-C · xtool | [Сборка iOS](ios/README.md) · [Аудит и сценарии проверки](ios/AUDIT.md) |
+| UIKit · Objective-C · xtool | [Сборка iOS](ios/README.md) · [Вход на симуляторе](docs/design/iphone-login.png) · [Аудит и сценарии проверки](ios/AUDIT.md) |
 | Kotlin · Android SDK · Gradle | [Сборка Android](android/README.md) |
 | Проверка и публикация | [GitHub Actions](.github/workflows/mobile.yml) · [Первый запуск на симуляторах](.github/workflows/smoke.yml) |
 | История | [Исследование протокола](docs/RESEARCH.md) · [Аудит архивной PWA](docs/AUDIT-WEB.md) |

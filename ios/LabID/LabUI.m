@@ -119,10 +119,3 @@ UIView *LabLoginQRCard(NSURL *url){
 }
 - (UIViewController *)childViewControllerForStatusBarStyle {return self.selectedViewController;}
 @end
-
-NSArray<UIColor *> *LabEdgeColors(UIImage *image) {
-    if(!image.CGImage)return nil;uint8_t bytes[16]={0};CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
-    CGContextRef context=CGBitmapContextCreate(bytes,3,1,8,16,space,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);CGColorSpaceRelease(space);if(!context)return nil;
-    CGContextSetInterpolationQuality(context,kCGInterpolationLow);CGContextDrawImage(context,CGRectMake(0,0,3,1),image.CGImage);CGContextRelease(context);
-    NSMutableArray *colors=[NSMutableArray array];for(int i=0;i<3;i++){CGFloat a=bytes[i*4+3]/255.0;if(a<0.5)return nil;[colors addObject:[UIColor colorWithRed:MIN(1,bytes[i*4]/255.0/a) green:MIN(1,bytes[i*4+1]/255.0/a) blue:MIN(1,bytes[i*4+2]/255.0/a) alpha:1]];}return colors;
-}

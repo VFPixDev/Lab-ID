@@ -20,6 +20,7 @@ NSDictionary *LabLaunchAuthorization(NSArray *items,NSString *start);
 @interface LabCore : NSObject
 @property(nonatomic,strong) NSMutableDictionary *record;
 @property(nonatomic,strong) NSMutableArray *events;
+@property(nonatomic,copy) NSString *screenDescription;
 @property(nonatomic,copy) NSString *signedData;
 @property(nonatomic,copy) NSString *pendingState;
 @property(nonatomic,strong) NSDate *pendingStateUntil;

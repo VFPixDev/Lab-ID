@@ -55,7 +55,7 @@ jobs:
 
   android:
     name: Android · Kotlin
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,7 +65,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - run: test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
       - name: Test and assemble universal APK
         working-directory: android
         run: |
@@ -82,7 +82,7 @@ jobs:
     name: Sign APK and publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [checks, ios, android]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: release
     permissions:
       contents: write
@@ -95,7 +95,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android
-      - run: sdkmanager "build-tools;35.0.0"
       - name: Sign in isolated job without source checkout
         env:
           STORE: ${{ secrets.ANDROID_KEYSTORE }}
@@ -106,7 +105,7 @@ jobs:
           key="$RUNNER_TEMP/lab-id.p12"
           trap 'rm -f "$key"' EXIT
           printf '%s' "$STORE" | base64 --decode > "$key"
-          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$signer" sign --ks "$key" --ks-key-alias labid --ks-pass env:PASSWORD --out LabID-universal.apk app-release-unsigned.apk
           "$signer" verify --verbose --print-certs LabID-universal.apk | tee verify.txt
           grep -F 'certificate SHA-256 digest: 1cc48140e831f0b2a5a2e2cbd0c07dca617d8bf7c2fe2bc364b58a91a2375fae' verify.txt

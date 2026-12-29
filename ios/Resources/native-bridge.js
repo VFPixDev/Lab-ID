@@ -61,15 +61,5 @@
   deadline=setTimeout(()=>{if(!done)finish('unavailable');},30000);window.__labCancelDocuments=stop;attempt();return true;
  };
  window.__labOpenDocuments=()=>window.__labOpenDocument('documents');
- let surfaceCleanup=()=>{};
- // Notify only that the layout changed; no DOM text, URLs, identity data or
- // screenshots cross this message. UIKit samples an ephemeral one-point edge.
- if(typeof document!=='undefined'&&typeof MutationObserver!=='undefined'){
-  let timer;const schedule=()=>{if(timer)return;timer=setTimeout(()=>{timer=null;window.webkit.messageHandlers.lab.postMessage({id:0,page,action:'surface',args:{}});},450);};
-  const observer=new MutationObserver(schedule);const start=()=>{if(document.documentElement)observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style']});schedule();};
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
-  document.addEventListener('scroll',schedule,{capture:true,passive:true});
-  surfaceCleanup=()=>{clearTimeout(timer);observer.disconnect();document.removeEventListener('scroll',schedule,true);document.removeEventListener('DOMContentLoaded',start);};
- }
- window.addEventListener('pagehide',()=>{window.__labCancelDocuments?.();surfaceCleanup();for(const [id,p] of pending){clearTimeout(p.timer);p.cleanup();cancel(id);p.reject(Error('page_closed'));}pending.clear();});
+ window.addEventListener('pagehide',()=>{window.__labCancelDocuments?.();for(const [id,p] of pending){clearTimeout(p.timer);p.cleanup();cancel(id);p.reject(Error('page_closed'));}pending.clear();});
 })();
