@@ -18,6 +18,40 @@ int main(int argc,char **argv){@autoreleasepool{
  if(![LabReplyError(3,18,@{@"error":@"auth.code-invalid"})isEqual:@"auth.code-invalid"])return 1;
  if(![LabReplyError(3,115,@{@"error":@{@"code":@"password2fa.wrong"}})isEqual:@"password2fa.wrong"])return 1;
  printf("Phone refusal classification passed\n");
+ // Handshake success followed by an op19 refusal is not a network error.
+ for(NSString *reason in @[@"login.token",@"login.blocked",@"login.flood",@"user.not.found",@"service.unavailable",@"error.limit.violate"]){
+  for(id shape in @[reason,@{@"code":reason}]){
+   NSDictionary *reply=[LabParse(LabFrame(3,2,19,@{@"error":shape}))objectForKey:@"payload"];
+   if(LabReplyError(1,6,@{})||![LabReplyError(3,19,reply)isEqual:reason]||
+      ![LabReplyError(1,19,reply)isEqual:reason]||![LabSafeError(reason)isEqual:reason]||
+      !LabSessionMessage(reason).length||[LabSessionMessage(reason) containsString:@"Нет соединения"])return 1;
+  }
+ }
+ if(![LabReplyError(3,19,@{@"code":@"login.token"})isEqual:@"login.token"]||
+    ![LabReplyError(3,19,@{@"error":@"synthetic-private"})isEqual:@"max_login_rejected"]||
+    ![LabReplyError(1,19,@{@"status":@"failed"})isEqual:@"max_login_rejected"]||
+    ![LabSafeError(@"synthetic-private")isEqual:@"unclassified_error"])return 1;
+ NSMutableDictionary *blank=[NSMutableDictionary dictionaryWithObject:@"device" forKey:@"deviceId"];
+ NSMutableDictionary *first=LabSessionRecord(blank,@"initial",@{@"token":@"first"},nil,YES);
+ if(![[first objectForKey:@"token"]isEqual:@"first"]||[blank objectForKey:@"token"])return 1;
+ if(![[LabSessionRecord(blank,@"initial",@{},nil,YES)objectForKey:@"token"]isEqual:@"initial"])return 1;
+ [first setObject:@{@"secure":@"synthetic"} forKey:@"storage"];
+ [first setObject:@(YES) forKey:@"bioToken"];
+ NSString *binding=@"synthetic-item";
+ NSMutableDictionary *second=LabSessionRecord(first,@"first",@{@"token":@"second"},binding,NO);
+ if(![[first objectForKey:@"token"]isEqual:@"first"]||![[second objectForKey:@"token"]isEqual:@"second"]||
+    ![[second objectForKey:@"loginBinding"]isEqual:binding])return 1;
+ for(NSString *key in @[@"storage",@"bioToken",@"deviceId"])
+  if(![[first objectForKey:key]isEqual:[second objectForKey:key]])return 1;
+ if(LabSessionRecord(second,@"second",@{},binding,NO)!=second||
+    LabSessionRecord(second,@"second",@{@"token":@"second"},binding,NO)!=second)return 1;
+ if(LabSessionRecord(second,@"first",@{@"token":@"stale"},binding,NO)||
+    LabSessionRecord(second,@"fresh",@{},nil,YES)||LabSessionRecord(blank,@"first",@{},binding,NO))return 1;
+ for(id invalid in @[NSNull.null,@[],@{@"token":NSNull.null},@{@"token":@"x y"},@{@"token":@1},@{@"token":@""},
+                     @{@"token":@"third",@"status":@"failed"},@{@"error":@"login.token",@"token":@"third"}])
+  if(LabSessionRecord(second,@"second",invalid,binding,NO))return 1;
+ if(![[second objectForKey:@"token"]isEqual:@"second"])return 1;
+ printf("Login rejection classification, token rotation, stale replies and ID binding passed\n");
  // Inspect both return channels without modifying or logging signed payloads.
  NSString *raw=@"auth_date=100&start_param=ERROR_PHONE_MISMATCH&hash=synthetic%2Btest";
  NSURLQueryItem *item=[NSURLQueryItem queryItemWithName:@"WebAppData" value:raw];

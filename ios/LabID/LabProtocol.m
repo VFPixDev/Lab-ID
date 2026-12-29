@@ -56,16 +56,54 @@ NSString *LabQRConfirmationState(id value){
  if([available isEqual:@(YES)])return @"confirmed";
  return [available isEqual:@(NO)]?@"waiting":@"unsupported";
 }
+// Only fixed server codes and local categories may enter an exported report.
+static BOOL LoginFailure(NSString *code){
+ return [@[@"login.token",@"login.blocked",@"login.flood",@"user.not.found",@"service.unavailable",
+           @"error.limit.violate",@"auth.token-expired",@"auth.session-revoked"] containsObject:code];
+}
+NSString *LabSessionMessage(NSString *error){
+ if(!error)return nil;
+ if([@[@"login.token",@"auth.token-expired",@"auth.session-revoked"] containsObject:error])
+  return @"MAX отклонил сохранённый вход. Чтобы войти заново, откройте настройки и выберите «Выйти на этом устройстве».";
+ if([error isEqual:@"login.blocked"])return @"MAX ограничил вход. Проверьте доступ к аккаунту в MAX.";
+ if([error isEqual:@"user.not.found"])return @"MAX не нашёл аккаунт. Проверьте доступ в MAX.";
+ if([error isEqual:@"login.flood"]||[error isEqual:@"error.limit.violate"])return @"Слишком много попыток входа. Подождите и повторите позже.";
+ if([error isEqual:@"service.unavailable"])return @"Сервис MAX временно недоступен. Повторите позже.";
+ if([error isEqual:@"max_login_rejected"])return @"MAX не подтвердил вход. Повторите позже. Если ошибка повторится, поделитесь отчётом из настроек.";
+ if([error isEqual:@"invalid_login_reply"])return @"Не удалось прочитать ответ о входе. Поделитесь отчётом из настроек.";
+ return nil;
+}
 NSString *LabReplyError(int command,int opcode,id payload){
  id code=[payload isKindOfClass:NSDictionary.class]?[payload objectForKey:@"error"]:nil;
- // An auth payload can itself carry a refusal even in a response frame.
  BOOL auth=opcode==17||opcode==18||opcode==19||opcode==115||opcode==224;
- if(command==1&&(!auth||!code||code==NSNull.null))return nil;
+ BOOL failed=auth&&[payload isKindOfClass:NSDictionary.class]&&[[payload objectForKey:@"status"]isEqual:@"failed"];
+ if(command==1&&!failed&&(!auth||!code||code==NSNull.null))return nil;
+ if((!code||code==NSNull.null)&&[payload isKindOfClass:NSDictionary.class])code=[payload objectForKey:@"code"];
  if([code isKindOfClass:NSDictionary.class])code=[code objectForKey:@"code"];
- if([code isKindOfClass:NSString.class]&&[@[@"captcha.validation-failed",@"password2fa.wrong",@"auth.code-invalid",@"auth.token-expired",@"auth.session-revoked"]containsObject:code])return code;
- return @"max_request_failed";
+ if([code isKindOfClass:NSString.class]&&(LoginFailure(code)||
+    [@[@"captcha.validation-failed",@"password2fa.wrong",@"auth.code-invalid"]containsObject:code]))return code;
+ return opcode==19?@"max_login_rejected":@"max_request_failed";
 }
-NSString *LabSafeError(NSString *error){NSSet *known=[NSSet setWithArray:@[@"captcha_cancelled",@"captcha_unavailable",@"captcha_expired",@"phone_code_expired",@"captcha.validation-failed",@"password2fa.wrong",@"auth.code-invalid",@"auth.token-expired",@"auth.session-revoked",@"max_request_failed",@"max_not_connected",@"native_auth_connection_changed",@"native_auth_cancelled",@"profile_delete_cancelled",@"max_disconnected",@"max_connection_failed",@"max_send_failed",@"max_timeout",@"invalid_frame",@"invalid_qr_response",@"qr_expired",@"invalid_phone",@"native_pair_expired",@"already_authenticated",@"storage_failed",@"invalid_callback",@"native_photo_not_started",@"callback_state_mismatch",@"operation_busy",@"network_failed",@"unknown_auth_response",@"biometry_token_not_found",@"biometry_denied",@"biometry_unavailable",@"gosuslugi_unavailable",@"external_link_denied",@"ERROR_PHONE_MISMATCH",@"ERROR_PHONE_NO_GRANTS",@"ERROR_DIFFERENT_PHOTO_ALREADY_EXISTS",@"ERROR_ACCESS_DENIED",@"ERROR_ACCOUNT_NOT_TRUSTED",@"ERROR_STATE_NOT_FOUND",@"ERROR_ACCOUNT_ALREADY_TAKEN",@"ERROR_OID_MISMATCH",@"ERROR_UID_MISMATCH",@"ERROR_DIFFERENT_ACCOUNT_ALREADY_BOUND",@"ERROR_UNKNOWN"]];return [known containsObject:error]?error:@"unclassified_error";}
+
+// Preserve the Keychain item name from before the first rotation. A login
+// token is replaceable. The ID key must remain bound to the same local login.
+NSMutableDictionary *LabSessionRecord(NSMutableDictionary *record, NSString *sent, id response, NSString *binding, BOOL fresh){
+ if(![response isKindOfClass:NSDictionary.class]||LabReplyError(1,19,response))return nil;
+ id previous=[record objectForKey:@"token"];
+ if(fresh?previous!=nil:(![previous isEqual:sent]||!binding.length))return nil;
+ id next=[response objectForKey:@"token"];
+ if(!next)next=sent;
+ if(![next isKindOfClass:NSString.class]||![next length]||[next length]>8192||
+    [next rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location!=NSNotFound||
+    [next rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound)return nil;
+ if([previous isEqual:next])return record;
+ NSMutableDictionary *updated=[NSMutableDictionary dictionaryWithDictionary:record];
+ [updated setObject:next forKey:@"token"];
+ if(fresh)[updated removeObjectForKey:@"loginBinding"];
+ else [updated setObject:binding forKey:@"loginBinding"];
+ return updated;
+}
+NSString *LabSafeError(NSString *error){if(!error)return @"unclassified_error";if(LoginFailure(error))return error;NSSet *known=[NSSet setWithArray:@[@"max_login_rejected",@"invalid_login_reply",@"captcha_cancelled",@"captcha_unavailable",@"captcha_expired",@"phone_code_expired",@"captcha.validation-failed",@"password2fa.wrong",@"auth.code-invalid",@"auth.token-expired",@"auth.session-revoked",@"max_request_failed",@"max_not_connected",@"native_auth_connection_changed",@"native_auth_cancelled",@"profile_delete_cancelled",@"max_disconnected",@"max_connection_failed",@"max_send_failed",@"max_timeout",@"invalid_frame",@"invalid_qr_response",@"qr_expired",@"invalid_phone",@"native_pair_expired",@"already_authenticated",@"storage_failed",@"invalid_callback",@"native_photo_not_started",@"callback_state_mismatch",@"operation_busy",@"network_failed",@"unknown_auth_response",@"biometry_token_not_found",@"biometry_denied",@"biometry_unavailable",@"gosuslugi_unavailable",@"external_link_denied",@"ERROR_PHONE_MISMATCH",@"ERROR_PHONE_NO_GRANTS",@"ERROR_DIFFERENT_PHOTO_ALREADY_EXISTS",@"ERROR_ACCESS_DENIED",@"ERROR_ACCOUNT_NOT_TRUSTED",@"ERROR_STATE_NOT_FOUND",@"ERROR_ACCOUNT_ALREADY_TAKEN",@"ERROR_OID_MISMATCH",@"ERROR_UID_MISMATCH",@"ERROR_DIFFERENT_ACCOUNT_ALREADY_BOUND",@"ERROR_UNKNOWN"]];return [known containsObject:error]?error:@"unclassified_error";}
 // A confirmed-photo return may carry a large signed payload. Keep a hard total
 // budget and query-count bound before Foundation creates decoded query items.
 static const NSUInteger PhotoReturnLimit=4*1024*1024;

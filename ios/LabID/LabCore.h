@@ -8,6 +8,8 @@ NSDictionary *LabQRParameters(id value);
 // Fixed labels only; no payload values are returned for diagnostics.
 NSString *LabQRConfirmationState(id value);
 NSString *LabReplyError(int command,int opcode,id payload);
+NSString *LabSessionMessage(NSString *error);
+NSMutableDictionary *LabSessionRecord(NSMutableDictionary *record, NSString *sent, id response, NSString *binding, BOOL fresh);
 NSString *LabSafeError(NSString *error);
 NSDictionary *LabLinkShape(NSURL *url);
 BOOL LabCallback(NSURL *url,BOOL strict);
@@ -32,6 +34,8 @@ NSDictionary *LabLaunchAuthorization(NSArray *items,NSString *start);
 - (BOOL)savePreferences:(NSDictionary *)values;
 - (BOOL)saveAutoReplyState:(NSDictionary *)state;
 - (BOOL)hasLogin;
+- (NSString *)loginBinding;
+- (void)loadLoginDialogs:(LabReply)reply;
 - (void)connect:(LabReply)reply;
 - (NSUInteger)activeConnectionID;
 - (void)setTransportActive:(BOOL)active;

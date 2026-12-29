@@ -37,6 +37,7 @@ vault/
 *.db
 *.log
 lab-id-report*.json
+lab-id-native-report*.json
 
 # Build products, caches and exported archives
 node_modules/

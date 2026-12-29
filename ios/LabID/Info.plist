@@ -2,7 +2,7 @@
 <key>CFBundleDevelopmentRegion</key><string>ru</string><key>CFBundleIdentifier</key><string>ru.pixdev.labid</string>
 <key>CFBundleDisplayName</key><string>Lab ID</string><key>CFBundleName</key><string>LabID</string>
 <key>CFBundleExecutable</key><string>LabID</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>13</string><key>CFBundleShortVersionString</key><string>1.3.0</string>
+<key>CFBundleVersion</key><string>25</string><key>CFBundleShortVersionString</key><string>1.3.1</string>
 <key>NSFaceIDUsageDescription</key><string>Face ID защищает доступ к вашему Цифровому ID и его локальному токену.</string>
 <key>MinimumOSVersion</key><string>16.4</string><key>LSRequiresIPhoneOS</key><true/>
 <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
