@@ -1,3 +1,21 @@
+# Local assistant configuration and conversation handoffs
+AGENTS.md
+/START_HERE_CODEX.md
+CLAUDE.md
+/.agents/*
+!/.agents/plugins/
+/.agents/plugins/*
+!/.agents/plugins/marketplace.json
+/.claude/
+/.codex/
+/.cursor/
+/.t3/
+/.antigravity/
+/addons/
+/.github/copilot-instructions.md
+/handoff/
+/MANIFEST.json
+
 # Credentials, provisioning and local identity data
 .env
 .env.*
@@ -58,9 +76,15 @@ ios/packages/
 /docs/evidence/
 /ios/history/
 
-# Editors and system files
+# Editors and operating systems
 .idea/
 .vscode/
 .DS_Store
 Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*.orig
+*.bak
+*.tmp
 *~
