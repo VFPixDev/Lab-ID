@@ -124,11 +124,12 @@ jobs:
           sleep 5
           adb shell pidof ru.pixdev.labid
           for attempt in {1..12}; do
+            rm -f "$RUNNER_TEMP/system-dialog"
             adb shell rm -f /sdcard/ui.xml
             if timeout 20 adb shell uiautomator dump /sdcard/ui.xml &&
                adb exec-out cat /sdcard/ui.xml > "$RUNNER_TEMP/ui.xml"; then
               if python3 - "$RUNNER_TEMP/ui.xml" <<'PY'
-          import sys
+          import sys, pathlib
           import xml.etree.ElementTree as ET
           try:
               root = ET.parse(sys.argv[1])
@@ -139,15 +140,27 @@ jobs:
           labels = [node.get('text', '') for node in nodes if node.get('package') == package]
           print('Visible packages:', sorted({node.get('package', '') for node in nodes}))
           print('Lab ID node count:', len(labels))
+          if nodes and all(node.get('package') == 'android' for node in nodes):
+              # Only the OS window is visible. Never interact with Lab ID controls.
+              print('System controls:', sorted({n.get('resource-id', '') for n in nodes}))
+              pathlib.Path(sys.argv[1]).with_name('system-dialog').touch()
           sys.exit(0 if 'Получить код' in labels and 'Войти по QR-коду' in labels else 1)
           PY
               then
                 adb shell pidof ru.pixdev.labid
+                adb logcat -b events -d -s am_anr am_crash > "$RUNNER_TEMP/faults"
+                if grep -Fq ru.pixdev.labid "$RUNNER_TEMP/faults"; then
+                  echo "::error::Lab ID crashed or stopped responding"
+                  exit 1
+                fi
                 exit 0
               fi
             fi
             echo "Waiting for login controls, attempt $attempt"
-            adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' || true
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+            if [[ -f "$RUNNER_TEMP/system-dialog" ]]; then
+              adb shell input keyevent KEYCODE_BACK
+            fi
             # A freshly booted launcher can take focus after the first start.
             # Bring the existing Activity back without clearing app state.
             if [[ "$attempt" == 3 || "$attempt" == 7 ]]; then
