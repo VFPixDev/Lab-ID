@@ -10,12 +10,14 @@
 #import "LabLoginFlow.h"
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
-static UIColor *BG(void){return [UIColor colorWithRed:16/255.0 green:20/255.0 blue:22/255.0 alpha:1];}
-static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.0 blue:208/255.0 alpha:1];}
+static UIColor *BG(void){return UIColor.blackColor;}
+static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.0 blue:210/255.0 alpha:1];}
 @interface NativeController : UIViewController <WKScriptMessageHandler,WKNavigationDelegate,UITextFieldDelegate,UIGestureRecognizerDelegate>
 @property(nonatomic,strong) LabCore *core;
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) UIStackView *form;
+@property(nonatomic,strong) NSLayoutConstraint *authTop;
+@property(nonatomic,strong) UIActivityIndicatorView *loading;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UITextField *field;
 @property(nonatomic,strong) UIButton *submit,*back;
@@ -79,8 +81,51 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
 - (void)receiveURL:(NSURL *)url;
 @end
 @implementation NativeController
-- (UIButton *)button:(NSString *)text action:(SEL)action{UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:text forState:UIControlStateNormal];[b setTitleColor:Mint() forState:UIControlStateNormal];b.titleLabel.font=[UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];b.backgroundColor=[UIColor colorWithWhite:1 alpha:0.07];b.layer.cornerRadius=16;[b.heightAnchor constraintEqualToConstant:50].active=YES;[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];return b;}
-- (UILabel *)label:(NSString *)text size:(CGFloat)size{UILabel *l=[UILabel new];l.text=text;l.textColor=size>=24?UIColor.whiteColor:UIColor.secondaryLabelColor;l.font=[UIFont systemFontOfSize:size weight:size>=24?UIFontWeightBold:UIFontWeightRegular];l.numberOfLines=0;l.textAlignment=NSTextAlignmentCenter;return l;}
+- (UIButton *)button:(NSString *)text action:(SEL)action {
+ BOOL primary=action==@selector(submitLogin)||action==@selector(openQR)||action==@selector(openID)||action==@selector(unlock);
+ UIButtonConfiguration *style=[UIButtonConfiguration filledButtonConfiguration];
+ style.title=text;style.titleAlignment=UIButtonConfigurationTitleAlignmentCenter;
+ style.titleLineBreakMode=NSLineBreakByWordWrapping;style.cornerStyle=UIButtonConfigurationCornerStyleCapsule;
+ style.baseBackgroundColor=primary?Mint():[UIColor colorWithRed:24/255.0 green:27/255.0 blue:26/255.0 alpha:1];
+ style.baseForegroundColor=primary?[UIColor colorWithRed:6/255.0 green:36/255.0 blue:27/255.0 alpha:1]:Mint();
+ style.contentInsets=NSDirectionalEdgeInsetsMake(13,18,13,18);
+ if(action==@selector(startQR)){style.image=[UIImage systemImageNamed:@"qrcode"];style.imagePadding=10;}
+ UIButton *button=[UIButton buttonWithConfiguration:style primaryAction:nil];
+ button.titleLabel.numberOfLines=0;button.titleLabel.adjustsFontForContentSizeCategory=YES;
+ NSLayoutConstraint *height=[button.heightAnchor constraintGreaterThanOrEqualToConstant:52];
+ height.priority=999;height.active=YES;
+ [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+ return button;
+}
+- (UILabel *)label:(NSString *)text size:(CGFloat)size {
+ UILabel *label=[UILabel new];label.text=text;
+ label.textColor=size>=24?UIColor.labelColor:UIColor.secondaryLabelColor;
+ UIFontTextStyle style=size>=30?UIFontTextStyleLargeTitle:size>=24?UIFontTextStyleTitle1:size>=17?UIFontTextStyleBody:UIFontTextStyleSubheadline;
+ UIFont *base=[UIFont systemFontOfSize:size weight:size>=24?UIFontWeightBold:UIFontWeightRegular];
+ label.font=[[UIFontMetrics metricsForTextStyle:style]scaledFontForFont:base];
+ label.adjustsFontForContentSizeCategory=YES;label.numberOfLines=0;label.textAlignment=NSTextAlignmentCenter;
+ if(size>=24)label.accessibilityTraits|=UIAccessibilityTraitHeader;
+ return label;
+}
+- (UILabel *)loginHeading:(NSString *)text {
+ UILabel *heading=[self label:text size:32];heading.textAlignment=NSTextAlignmentNatural;
+ [self.form addArrangedSubview:heading];[self.form setCustomSpacing:10 afterView:heading];
+ return heading;
+}
+- (UIView *)loginPrivacyCaption {
+ UIImageView *lock=[[UIImageView alloc]initWithImage:[UIImage systemImageNamed:@"lock"]];
+ lock.tintColor=UIColor.secondaryLabelColor;lock.isAccessibilityElement=NO;
+ lock.preferredSymbolConfiguration=[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote];
+ [lock setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+ [lock setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+ UILabel *caption=[self label:@"Вход сохранится на этом устройстве" size:14];
+ caption.textAlignment=NSTextAlignmentNatural;
+ UIStackView *row=[[UIStackView alloc]initWithArrangedSubviews:@[lock,caption]];
+ row.alignment=UIStackViewAlignmentCenter;row.spacing=7;
+ UIStackView *container=[[UIStackView alloc]initWithArrangedSubviews:@[row]];
+ container.axis=UILayoutConstraintAxisVertical;container.alignment=UIStackViewAlignmentCenter;
+ return container;
+}
 - (void)viewDidLoad {
  [super viewDidLoad];self.authBackgroundTask=UIBackgroundTaskInvalid;self.core=[LabCore new];self.autoReply=[[LabAutoReply alloc]initWithCore:self.core];self.entryPending=YES;self.view.backgroundColor=BG();self.view.tintColor=Mint();self.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
  self.topFill=[UIView new];self.topGradient=[CAGradientLayer layer];self.topGradient.startPoint=CGPointMake(0,0.5);self.topGradient.endPoint=CGPointMake(1,0.5);self.topGradient.colors=@[(id)BG().CGColor,(id)BG().CGColor];[self.topFill.layer addSublayer:self.topGradient];[self.view addSubview:self.topFill];
@@ -89,9 +134,11 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
  self.web=[[WKWebView alloc]initWithFrame:CGRectZero configuration:c];self.web.navigationDelegate=self;self.web.translatesAutoresizingMaskIntoConstraints=NO;self.web.opaque=NO;self.web.backgroundColor=BG();self.web.scrollView.backgroundColor=BG();self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;self.web.hidden=YES;self.web.allowsBackForwardNavigationGestures=NO;UIRefreshControl *refresh=[UIRefreshControl new];refresh.tintColor=Mint();[refresh addTarget:self action:@selector(refreshOriginal) forControlEvents:UIControlEventValueChanged];self.web.scrollView.refreshControl=refresh;self.web.scrollView.alwaysBounceVertical=YES;[self.view addSubview:self.web];
  self.edgeBack=[[UIScreenEdgePanGestureRecognizer alloc]initWithTarget:self action:@selector(edgePan:)];self.edgeBack.edges=UIRectEdgeLeft;self.edgeBack.delegate=self;self.edgeBack.enabled=NO;[self.web addGestureRecognizer:self.edgeBack];[self.web.scrollView.panGestureRecognizer requireGestureRecognizerToFail:self.edgeBack];
  self.authScroll=[UIScrollView new];self.authScroll.translatesAutoresizingMaskIntoConstraints=NO;self.authScroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeInteractive;self.authScroll.showsVerticalScrollIndicator=NO;[self.view addSubview:self.authScroll];
- UIView *content=[UIView new];content.translatesAutoresizingMaskIntoConstraints=NO;[self.authScroll addSubview:content];self.form=[UIStackView new];self.form.axis=UILayoutConstraintAxisVertical;self.form.spacing=16;self.form.translatesAutoresizingMaskIntoConstraints=NO;[content addSubview:self.form];
- [NSLayoutConstraint activateConstraints:@[[self.web.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.web.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.web.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.web.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],[self.authScroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.authScroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.authScroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.authScroll.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8],[content.topAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.topAnchor],[content.bottomAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.bottomAnchor],[content.leadingAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.leadingAnchor],[content.trailingAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.trailingAnchor],[content.widthAnchor constraintEqualToAnchor:self.authScroll.frameLayoutGuide.widthAnchor],[content.heightAnchor constraintGreaterThanOrEqualToAnchor:self.authScroll.frameLayoutGuide.heightAnchor],[self.form.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],[self.form.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],[self.form.topAnchor constraintGreaterThanOrEqualToAnchor:content.topAnchor constant:28],[self.form.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-28],[self.form.leadingAnchor constraintGreaterThanOrEqualToAnchor:content.leadingAnchor constant:24],[self.form.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-24],[self.form.widthAnchor constraintLessThanOrEqualToConstant:440]]];
- NSLayoutConstraint *contentHeight=[content.heightAnchor constraintEqualToAnchor:self.authScroll.frameLayoutGuide.heightAnchor];contentHeight.priority=UILayoutPriorityDefaultLow;contentHeight.active=YES;NSLayoutConstraint *scrollBottom=[self.authScroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor];scrollBottom.priority=999;scrollBottom.active=YES;NSLayoutConstraint *formWidth=[self.form.widthAnchor constraintEqualToAnchor:content.widthAnchor constant:-48];formWidth.priority=999;formWidth.active=YES;
+ UIView *content=[UIView new];content.translatesAutoresizingMaskIntoConstraints=NO;[self.authScroll addSubview:content];self.form=[UIStackView new];self.form.axis=UILayoutConstraintAxisVertical;self.form.spacing=12;self.form.translatesAutoresizingMaskIntoConstraints=NO;[content addSubview:self.form];
+ [NSLayoutConstraint activateConstraints:@[[self.web.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.web.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.web.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.web.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],[self.authScroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.authScroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.authScroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.authScroll.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8],[content.topAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.topAnchor],[content.bottomAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.bottomAnchor],[content.leadingAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.leadingAnchor],[content.trailingAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.trailingAnchor],[content.widthAnchor constraintEqualToAnchor:self.authScroll.frameLayoutGuide.widthAnchor],[content.heightAnchor constraintGreaterThanOrEqualToAnchor:self.authScroll.frameLayoutGuide.heightAnchor],[self.form.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],[self.form.topAnchor constraintGreaterThanOrEqualToAnchor:content.topAnchor constant:28],[self.form.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-28],[self.form.leadingAnchor constraintGreaterThanOrEqualToAnchor:content.leadingAnchor constant:20],[self.form.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-20],[self.form.widthAnchor constraintLessThanOrEqualToConstant:440]]];
+ self.authTop=[self.form.topAnchor constraintEqualToAnchor:content.topAnchor constant:28];
+ self.authTop.priority=UILayoutPriorityDefaultHigh;self.authTop.active=YES;
+ NSLayoutConstraint *contentHeight=[content.heightAnchor constraintEqualToAnchor:self.authScroll.frameLayoutGuide.heightAnchor];contentHeight.priority=UILayoutPriorityDefaultLow;contentHeight.active=YES;NSLayoutConstraint *scrollBottom=[self.authScroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor];scrollBottom.priority=999;scrollBottom.active=YES;NSLayoutConstraint *formWidth=[self.form.widthAnchor constraintEqualToAnchor:content.widthAnchor constant:-40];formWidth.priority=999;formWidth.active=YES;
  NSNotificationCenter *n=NSNotificationCenter.defaultCenter;[n addObserver:self selector:@selector(keyboard:) name:UIKeyboardWillChangeFrameNotification object:nil];[n addObserver:self selector:@selector(resign) name:UIApplicationWillResignActiveNotification object:nil];[n addObserver:self selector:@selector(background) name:UIApplicationDidEnterBackgroundNotification object:nil];[n addObserver:self selector:@selector(active) name:UIApplicationDidBecomeActiveNotification object:nil];[self loginForm:[self.core hasLogin]?@"restore":@"phone"];self.needsInitialUnlock=[self.core hasLogin];self.requiresUnlock=self.needsInitialUnlock;
 }
 - (UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
@@ -100,7 +147,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
  [super viewWillDisappear:animated];
  [self finishDeleteConsent:NO];[self.core cancelBiometry];
 }
-- (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];if(self.needsInitialUnlock){self.needsInitialUnlock=NO;[self resign];self.privacyUnlock.hidden=NO;[self unlock];}else [self samplePageSurface];}
+- (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];if(self.needsInitialUnlock){self.needsInitialUnlock=NO;[self resign];if(!self.unlockAttempted)[self unlock];}else [self samplePageSurface];}
 - (UIViewController *)presenter{UIViewController *vc=self.tabBarController?:self.view.window.rootViewController;if([vc isKindOfClass:UITabBarController.class])vc=[(UITabBarController*)vc selectedViewController];if([vc isKindOfClass:UINavigationController.class])vc=[(UINavigationController*)vc topViewController];return vc?:self;}
 - (void)samplePageSurface {
  if(self.web.hidden||!self.web.window||self.surfaceBusy||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
@@ -123,19 +170,102 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
  UIVisualEffectView *card=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark]];card.translatesAutoresizingMaskIntoConstraints=NO;card.layer.cornerRadius=20;card.clipsToBounds=YES;
  UILabel *label=[self label:text size:14];label.textAlignment=NSTextAlignmentLeft;label.numberOfLines=3;label.textColor=UIColor.labelColor;label.translatesAutoresizingMaskIntoConstraints=NO;[card.contentView addSubview:label];[window addSubview:card];[NSLayoutConstraint activateConstraints:@[[card.leadingAnchor constraintEqualToAnchor:window.safeAreaLayoutGuide.leadingAnchor constant:18],[card.trailingAnchor constraintEqualToAnchor:window.safeAreaLayoutGuide.trailingAnchor constant:-18],[card.bottomAnchor constraintEqualToAnchor:window.safeAreaLayoutGuide.bottomAnchor constant:-68],[label.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:18],[label.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-18],[label.topAnchor constraintEqualToAnchor:card.contentView.topAnchor constant:16],[label.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-16]]];[card addGestureRecognizer:[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(menu)]];card.accessibilityLabel=[text stringByAppendingString:@" Открыть настройки"];card.accessibilityTraits=UIAccessibilityTraitButton;self.notice=card;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,6*NSEC_PER_SEC),dispatch_get_main_queue(),^{[card removeFromSuperview];});UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,text);
 }
-- (void)keyboard:(NSNotification *)notification{if(self.form.hidden||!self.field.isFirstResponder)return;dispatch_async(dispatch_get_main_queue(),^{[self.view layoutIfNeeded];CGRect rect=[self.field convertRect:self.field.bounds toView:self.authScroll];rect=CGRectInset(rect,0,-24);[self.authScroll scrollRectToVisible:rect animated:YES];});}
-- (void)clearForm{for(UIView *v in self.form.arrangedSubviews){[self.form removeArrangedSubview:v];[v removeFromSuperview];}}
-- (void)loginForm:(NSString *)stage{self.stage=stage;self.web.hidden=YES;self.form.hidden=NO;self.authScroll.hidden=NO;[self clearForm];UIImageView *brand=[[UIImageView alloc]initWithImage:[UIImage imageNamed:@"Brand"]];brand.contentMode=UIViewContentModeScaleAspectFit;[brand.heightAnchor constraintEqualToConstant:72].active=YES;[self.form addArrangedSubview:brand];[self.form addArrangedSubview:[self label:@"Lab ID" size:32]];[self.form addArrangedSubview:[self label:[stage isEqual:@"password"]?@"Пароль MAX":[stage isEqual:@"code"]?@"Код подтверждения":[stage isEqual:@"restore"]?@"Вход сохранён на этом устройстве":@"Войдите в свой MAX" size:17]];
- if([stage isEqual:@"restore"]){[self.form addArrangedSubview:[self button:@"Открыть Цифровой ID" action:@selector(openID)]];[self.form addArrangedSubview:[self label:@"Вход сохранён на телефоне. Повторная авторизация не нужна." size:14]];self.status=[self label:@"" size:15];[self.form addArrangedSubview:self.status];return;}
- self.field=[UITextField new];self.field.delegate=self;self.field.textColor=UIColor.whiteColor;self.field.backgroundColor=[UIColor colorWithWhite:1 alpha:0.06];self.field.layer.cornerRadius=16;self.field.leftView=[[UIView alloc]initWithFrame:CGRectMake(0,0,16,1)];self.field.leftViewMode=UITextFieldViewModeAlways;self.field.autocorrectionType=UITextAutocorrectionTypeNo;self.field.font=[UIFont systemFontOfSize:20];self.field.keyboardType=[stage isEqual:@"password"]?UIKeyboardTypeDefault:UIKeyboardTypePhonePad;self.field.secureTextEntry=[stage isEqual:@"password"];self.field.placeholder=[stage isEqual:@"password"]?@"Пароль 2FA":[stage isEqual:@"code"]?@"Код из MAX":@"+7 (999) 123-45-67";self.field.textContentType=[stage isEqual:@"code"]?UITextContentTypeOneTimeCode:[stage isEqual:@"password"]?UITextContentTypePassword:UITextContentTypeTelephoneNumber;[self.field.heightAnchor constraintEqualToConstant:58].active=YES;[self.form addArrangedSubview:self.field];self.submit=[self button:[stage isEqual:@"phone"]?@"Получить код":@"Продолжить" action:@selector(submitLogin)];self.submit.backgroundColor=Mint();[self.submit setTitleColor:BG() forState:UIControlStateNormal];[self.form addArrangedSubview:self.submit];
- if([stage isEqual:@"phone"]){[self.form addArrangedSubview:[self button:@"Войти через QR MAX" action:@selector(startQR)]];}else[self.form addArrangedSubview:[self button:@"Другой способ входа" action:@selector(resetLogin)]];self.status=[self label:@"" size:15];[self.form addArrangedSubview:self.status];}
-- (void)showError:(NSString *)error{NSDictionary *m=@{@"id_page_unavailable":@"Страница MAX сейчас недоступна. Повторите открытие позже.",@"captcha.validation-failed":@"MAX требует CAPTCHA. Телефонный вход пока ограничен. Используйте QR MAX.",@"password2fa.wrong":@"Неверный пароль MAX.",@"invalid_phone":@"Введите полный номер: +7 и 10 цифр.",@"already_authenticated":@"Сохранён вход. В меню выберите «Обновить ID» или явно выйдите перед новым входом.",@"storage_failed":@"Защищённые данные недоступны. Повторите запуск после разблокировки телефона.",@"invalid_callback":@"Формат возврата не распознан. Ссылка не отправлена. Скачайте безопасный отчёт в меню.",@"native_photo_not_started":@"Нет активного создания фото. Начните переход из оригинального ID.",@"callback_state_mismatch":@"Возврат не соответствует текущему подключению Госуслуг.",@"biometry_token_not_found":@"Ключ ID недоступен. Используйте ПИН-код в оригинальном ID, затем настройте Face ID.",@"qr_expired":@"QR истёк. Запросите новый.",@"biometry_denied":@"Face ID не подтверждён. Можно повторить проверку.",@"biometry_unavailable":@"Face ID недоступен на этом устройстве. Используйте ПИН-код на странице ID."};NSString *safe=LabSafeError(error);NSDictionary *transport=@{@"invalid_frame":@"Не удалось разобрать ответ MAX. Скачайте отчёт в меню.",@"max_connection_failed":@"Не удалось подключиться к MAX. Проверьте сеть и повторите попытку.",@"max_disconnected":@"Соединение с MAX прервалось. Повторите попытку.",@"max_not_connected":@"Нет соединения с MAX. Повторите попытку.",@"max_timeout":@"MAX не ответил вовремя. Повторите попытку.",@"invalid_qr_response":@"MAX вернул неподдерживаемый формат QR. Скачайте отчёт в меню.",@"auth.code-invalid":@"Неверный код подтверждения.",@"auth.token-expired":@"Сессия MAX истекла. Выйдите через меню и войдите снова.",@"auth.session-revoked":@"Вход отозван в MAX. Выйдите через меню и войдите снова."};NSString *text=m[safe]?:transport[safe]?:([safe hasPrefix:@"ERROR_"]?[@"MAX отклонил привязку: "stringByAppendingString:safe]:@"Не удалось завершить действие. Повторите попытку или скачайте отчёт в меню.");self.status.text=text;self.settings.lastError=text;self.settings.navigationController.tabBarItem.badgeValue=@"!";[(LabShellController *)self.tabBarController refreshTabs];[self.core log:@"native.action_failed" fields:@{@"status":@"failed",@"reason":safe}];if(!self.form.hidden)return;[self toast:text];}
+- (void)keyboard:(NSNotification *)notification {
+ if(self.form.hidden||!self.field.isFirstResponder)return;
+ dispatch_async(dispatch_get_main_queue(),^{
+  if(self.form.hidden||!self.field.isFirstResponder)return;
+  [self.view layoutIfNeeded];
+  CGRect rect=[self.field convertRect:self.field.bounds toView:self.authScroll];
+  if(self.submit){
+   CGRect both=CGRectUnion(rect,[self.submit convertRect:self.submit.bounds toView:self.authScroll]);
+   if(CGRectGetHeight(both)+24<CGRectGetHeight(self.authScroll.bounds))rect=both;
+  }
+  [self.authScroll scrollRectToVisible:CGRectInset(rect,0,-12) animated:!UIAccessibilityIsReduceMotionEnabled()];
+ });
+}
+- (void)clearForm {
+ [self.field resignFirstResponder];self.field.text=@"";self.field=nil;self.submit=nil;self.status=nil;
+ [self.loading stopAnimating];self.loading=nil;
+ for(UIView *v in self.form.arrangedSubviews){[self.form removeArrangedSubview:v];[v removeFromSuperview];}
+ self.authScroll.contentOffset=CGPointZero;self.authTop.constant=28;
+}
+- (void)loginForm:(NSString *)stage {
+ self.stage=stage;self.web.hidden=YES;self.form.hidden=NO;self.authScroll.hidden=NO;[self clearForm];
+ BOOL phone=[stage isEqual:@"phone"],code=[stage isEqual:@"code"],password=[stage isEqual:@"password"];
+ if([stage isEqual:@"restore"]){
+  self.loading=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+  self.loading.hidesWhenStopped=YES;[self.loading startAnimating];[self.form addArrangedSubview:self.loading];
+  self.status=[self label:@"Открываем Цифровой ID…" size:17];[self.form addArrangedSubview:self.status];
+  self.submit=[self button:@"Повторить" action:@selector(openID)];self.submit.hidden=YES;
+  [self.form addArrangedSubview:self.submit];return;
+ }
+ // The navigation bar already carries the Lab ID monogram.
+ if(phone)self.authTop.constant=48;
+ UILabel *heading=[self loginHeading:password?@"Пароль MAX":code?@"Код из MAX":@"Вход в MAX"];
+ NSString *hint=phone?@"Введите номер телефона, к которому привязан ваш аккаунт MAX.":
+   code?[NSString stringWithFormat:@"Введите код подтверждения из %ld цифр.",(long)self.codeLength]:
+   @"Для этого аккаунта включена двухфакторная аутентификация. Введите пароль.";
+ UILabel *description=[self label:hint size:17];description.textAlignment=NSTextAlignmentNatural;
+ [self.form addArrangedSubview:description];[self.form setCustomSpacing:phone?34:24 afterView:description];
+ UITextField *field=[UITextField new];self.field=field;field.delegate=self;
+ field.textColor=UIColor.labelColor;field.backgroundColor=UIColor.secondarySystemBackgroundColor;
+ field.layer.cornerRadius=17;field.layer.cornerCurve=kCACornerCurveContinuous;
+ field.leftView=[[UIView alloc]initWithFrame:CGRectMake(0,0,17,1)];field.leftViewMode=UITextFieldViewModeAlways;
+ field.rightView=[[UIView alloc]initWithFrame:CGRectMake(0,0,12,1)];field.rightViewMode=UITextFieldViewModeAlways;
+ field.autocorrectionType=UITextAutocorrectionTypeNo;field.autocapitalizationType=UITextAutocapitalizationTypeNone;
+ field.spellCheckingType=UITextSpellCheckingTypeNo;field.smartQuotesType=UITextSmartQuotesTypeNo;field.smartDashesType=UITextSmartDashesTypeNo;
+ field.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle3];field.adjustsFontForContentSizeCategory=YES;
+ field.keyboardType=password?UIKeyboardTypeDefault:code?UIKeyboardTypeNumberPad:UIKeyboardTypePhonePad;
+ field.returnKeyType=UIReturnKeyGo;field.secureTextEntry=password;
+ field.textContentType=code?UITextContentTypeOneTimeCode:password?UITextContentTypePassword:UITextContentTypeTelephoneNumber;
+ field.accessibilityLabel=phone?@"Номер телефона MAX, код страны плюс семь":code?@"Код подтверждения":@"Пароль MAX";
+ field.accessibilityIdentifier=[@"login." stringByAppendingString:stage];
+ if(phone){
+  NSMutableAttributedString *mask=[[NSMutableAttributedString alloc]initWithString:@"+7  │  (000) 000-00-00"
+   attributes:@{NSForegroundColorAttributeName:UIColor.secondaryLabelColor}];
+  [mask addAttribute:NSForegroundColorAttributeName value:UIColor.labelColor range:NSMakeRange(0,2)];
+  [mask addAttribute:NSForegroundColorAttributeName value:UIColor.separatorColor range:NSMakeRange(4,1)];
+  field.attributedPlaceholder=mask;
+ }else field.placeholder=code?@"Код подтверждения":@"Пароль";
+ [field.heightAnchor constraintGreaterThanOrEqualToConstant:56].active=YES;
+ [self.form addArrangedSubview:field];[self.form setCustomSpacing:16 afterView:field];
+ self.submit=[self button:phone?@"Получить код":@"Продолжить" action:@selector(submitLogin)];
+ self.submit.accessibilityIdentifier=@"login.continue";[self.form addArrangedSubview:self.submit];
+ UIButton *alternative=phone?[self button:@"Войти по QR-коду" action:@selector(startQR)]:[self button:@"Другой способ входа" action:@selector(resetLogin)];
+ alternative.accessibilityIdentifier=phone?@"login.qr":@"login.back";[self.form addArrangedSubview:alternative];
+ self.status=[self label:@"" size:15];self.status.accessibilityIdentifier=@"login.status";[self.form addArrangedSubview:self.status];
+ if(phone){[self.form setCustomSpacing:40 afterView:self.status];[self.form addArrangedSubview:[self loginPrivacyCaption]];}
+ if(self.view.window&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive){
+  UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification,heading);
+  if(!phone&&!UIAccessibilityIsVoiceOverRunning()&&self.tabBarController.selectedIndex==0&&!self.privacy.superview)[field becomeFirstResponder];
+ }
+}
+- (BOOL)textFieldShouldReturn:(UITextField *)field {
+ if(field==self.field&&!self.busy)[self submitLogin];
+ return NO;
+}
+- (void)showError:(NSString *)error{NSDictionary *m=@{@"id_page_unavailable":@"Страница MAX сейчас недоступна. Повторите открытие позже.",@"captcha.validation-failed":@"MAX требует CAPTCHA. Телефонный вход пока ограничен. Используйте QR MAX.",@"password2fa.wrong":@"Неверный пароль MAX.",@"invalid_phone":@"Введите полный номер: +7 и 10 цифр.",@"already_authenticated":@"Сохранён вход. В меню выберите «Обновить ID» или явно выйдите перед новым входом.",@"storage_failed":@"Защищённые данные недоступны. Повторите запуск после разблокировки телефона.",@"invalid_callback":@"Формат возврата не распознан. Ссылка не отправлена. Скачайте безопасный отчёт в меню.",@"native_photo_not_started":@"Нет активного создания фото. Начните переход из оригинального ID.",@"callback_state_mismatch":@"Возврат не соответствует текущему подключению Госуслуг.",@"biometry_token_not_found":@"Ключ ID недоступен. Используйте ПИН-код в оригинальном ID, затем настройте Face ID.",@"qr_expired":@"QR истёк. Запросите новый.",@"biometry_denied":@"Face ID не подтверждён. Можно повторить проверку.",@"biometry_unavailable":@"Face ID недоступен на этом устройстве. Используйте ПИН-код на странице ID."};NSString *safe=LabSafeError(error);NSDictionary *transport=@{@"invalid_frame":@"Не удалось разобрать ответ MAX. Скачайте отчёт в меню.",@"max_connection_failed":@"Не удалось подключиться к MAX. Проверьте сеть и повторите попытку.",@"max_disconnected":@"Соединение с MAX прервалось. Повторите попытку.",@"max_not_connected":@"Нет соединения с MAX. Повторите попытку.",@"max_timeout":@"MAX не ответил вовремя. Повторите попытку.",@"invalid_qr_response":@"MAX вернул неподдерживаемый формат QR. Скачайте отчёт в меню.",@"auth.code-invalid":@"Неверный код подтверждения.",@"auth.token-expired":@"Сессия MAX истекла. Выйдите через меню и войдите снова.",@"auth.session-revoked":@"Вход отозван в MAX. Выйдите через меню и войдите снова."};NSString *text=m[safe]?:transport[safe]?:([safe hasPrefix:@"ERROR_"]?[@"MAX отклонил привязку: "stringByAppendingString:safe]:@"Не удалось завершить действие. Повторите попытку или скачайте отчёт в меню.");self.status.text=text;self.settings.lastError=text;self.settings.navigationController.tabBarItem.badgeValue=@"!";[(LabShellController *)self.tabBarController refreshTabs];[self.core log:@"native.action_failed" fields:@{@"status":@"failed",@"reason":safe}];if(!self.form.hidden){
+  self.status.textColor=UIColor.systemOrangeColor;
+  if([self.stage isEqual:@"restore"]){[self.loading stopAnimating];self.submit.hidden=NO;}
+  if(!self.privacy.superview&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive){
+   UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,text);
+   [self.view layoutIfNeeded];
+   [self.authScroll scrollRectToVisible:[self.status convertRect:self.status.bounds toView:self.authScroll] animated:!UIAccessibilityIsReduceMotionEnabled()];
+  }
+  return;
+ }
+ [self toast:text];
+}
 - (BOOL)textField:(UITextField *)f shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)replacement{if(![self.stage isEqual:@"phone"])return YES;NSString *raw=[f.text stringByReplacingCharactersInRange:range withString:replacement];NSString *d=[[raw componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if(d.length==11&&([d hasPrefix:@"8"]||[d hasPrefix:@"7"]))d=[d substringFromIndex:1];else if([raw hasPrefix:@"+7"]&&[d hasPrefix:@"7"])d=[d substringFromIndex:1];if(replacement.length==0&&range.length>0){NSString *old=[[f.text componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if([old hasPrefix:@"7"])old=[old substringFromIndex:1];if([d isEqual:old]&&d.length){NSString *head=[f.text substringToIndex:range.location];NSUInteger before=[[[head componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""]length];NSUInteger index=MIN(d.length-1,before>=2?before-2:0);d=[d stringByReplacingCharactersInRange:NSMakeRange(index,1) withString:@""];}}if(d.length>10)return NO;NSString *s=@"+7";if(d.length)s=[s stringByAppendingFormat:@" (%@",[d substringToIndex:MIN(3,d.length)]];if(d.length>=3)s=[s stringByAppendingString:@")"];if(d.length>3)s=[s stringByAppendingFormat:@" %@",[d substringWithRange:NSMakeRange(3,MIN(3,d.length-3))]];if(d.length>6)s=[s stringByAppendingFormat:@"-%@",[d substringWithRange:NSMakeRange(6,MIN(2,d.length-6))]];if(d.length>8)s=[s stringByAppendingFormat:@"-%@",[d substringFromIndex:8]];f.text=d.length?s:@"";return NO;}
 - (void)resetLogin{self.authNeedsOpenID=NO;LabQRCancel(&_qrFlow);[self endAuthBackground];[self hideNative];[self.nativeCard suspend];[self.qrTimer invalidate];self.qrTimer=nil;self.authToken=nil;self.challenge=nil;self.authUntil=nil;self.qrTrack=nil;self.qrLink=nil;self.busy=NO;[self loginForm:[self.core hasLogin]?@"restore":@"phone"];}
-- (void)submitLogin{if([self.core hasLogin]){[self showError:@"already_authenticated"];return;}if(self.busy)return;NSString *stage=self.stage,*input=self.field.text?:@"";if([stage isEqual:@"phone"]){NSString *d=[[input componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if(d.length!=11||![d hasPrefix:@"7"]){[self showError:@"invalid_phone"];return;}if([self.resendAt timeIntervalSinceNow]>0){self.status.text=@"Перед новым запросом кода подождите минуту.";return;}input=[@"+"stringByAppendingString:d];}else if([self.authUntil timeIntervalSinceNow]<=0){[self resetLogin];return;}else if([stage isEqual:@"code"]&&(input.length!=(NSUInteger)self.codeLength||[input rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location!=NSNotFound)){self.status.text=@"Введите полный код.";return;}else if(!input.length||input.length>2048)return;uint64_t revision=self.qrFlow.revision;self.busy=YES;self.submit.enabled=NO;self.status.text=@"Подключаемся к MAX…";[self.field resignFirstResponder];
+- (void)submitLogin{if([self.core hasLogin]){[self showError:@"already_authenticated"];return;}if(self.busy)return;NSString *stage=self.stage,*input=self.field.text?:@"";if([stage isEqual:@"phone"]){NSString *d=[[input componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if(d.length!=11||![d hasPrefix:@"7"]){[self showError:@"invalid_phone"];return;}if([self.resendAt timeIntervalSinceNow]>0){self.status.text=[NSString stringWithFormat:@"Повторный запрос через %ld с.",(long)ceil(MAX(1,self.resendAt.timeIntervalSinceNow))];
+ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;}input=[@"+"stringByAppendingString:d];}else if([self.authUntil timeIntervalSinceNow]<=0){[self resetLogin];return;}else if([stage isEqual:@"code"]&&(input.length!=(NSUInteger)self.codeLength||[input rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location!=NSNotFound)){self.status.text=@"Введите полный код.";UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;}else if(!input.length||input.length>2048){
+ self.status.text=input.length?@"Слишком длинный пароль.":@"Введите пароль.";
+ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;
+ }uint64_t revision=self.qrFlow.revision;self.busy=YES;self.submit.enabled=NO;self.status.textColor=UIColor.secondaryLabelColor;self.status.text=@"Подключаемся к MAX…";[self.field resignFirstResponder];
  [self.core connect:^(id v,NSString *e){if(revision!=self.qrFlow.revision)return;if(e){[self finishAuth:nil error:e];return;}if([stage isEqual:@"phone"]){self.resendAt=[NSDate dateWithTimeIntervalSinceNow:60];[self.core request:17 payload:@{@"phone":input,@"type":@"START_AUTH",@"language":@"ru"} reply:^(id value,NSString *error){if(revision!=self.qrFlow.revision)return;if(error){[self finishAuth:nil error:error];return;}if(![value isKindOfClass:NSDictionary.class]||![value[@"token"]isKindOfClass:NSString.class]||![value[@"token"]length]||[value[@"token"]length]>8192||value[@"callOutParams"]||(value[@"codeLength"]&&![value[@"codeLength"]isKindOfClass:NSNumber.class])){[self finishAuth:nil error:@"unknown_auth_response"];return;}self.authToken=value[@"token"];self.authUntil=[NSDate dateWithTimeIntervalSinceNow:600];self.codeLength=MAX(4,MIN(8,[value[@"codeLength"]integerValue]?:6));self.busy=NO;[self loginForm:@"code"];}];}else{int op=[stage isEqual:@"password"]?115:18;NSDictionary *p=op==115?@{@"trackId":self.challenge?:@"",@"password":input}:@{@"token":self.authToken?:@"",@"verifyCode":input,@"authTokenType":@"CHECK_CODE"};[self.core request:op payload:p reply:^(id value,NSString *error){if(revision!=self.qrFlow.revision)return;if(error){[self finishAuth:nil error:error];return;}[self.core acceptLogin:value guard:^BOOL{return revision==self.qrFlow.revision;} reply:^(id result,NSString *failure){if(revision==self.qrFlow.revision)[self finishAuth:result error:failure];}];}];}}];}
 - (void)finishAuth:(NSDictionary *)result error:(NSString *)error{self.busy=NO;self.submit.enabled=YES;self.field.text=@"";if(error){[self endAuthBackground];if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)[self.core close];[self showError:error];return;}if([result[@"stage"]isEqual:@"password"]){self.challenge=result[@"trackId"];self.authUntil=[NSDate dateWithTimeIntervalSinceNow:600];[self.qrTimer invalidate];self.qrTimer=nil;[self loginForm:@"password"];}else if([result[@"stage"]isEqual:@"done"]){self.authToken=nil;self.challenge=nil;self.authUntil=nil;[self.qrTimer invalidate];self.qrTimer=nil;[self endAuthBackground];self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive){self.authNeedsOpenID=NO;[self openID];}else{self.authNeedsOpenID=YES;self.requiresUnlock=YES;self.needsInitialUnlock=YES;[self.core close];[self.core log:@"native.auth_saved_in_background" fields:@{}];}}}
-- (void)checkEntry{if(!self.entryPending||self.requiresUnlock||self.needsInitialUnlock||![self.core hasLogin]||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;self.entryPending=NO;[self.autoReply checkOnEntry];}
+- (void)checkEntry{if(!self.entryPending||!self.core.signedData.length||self.requiresUnlock||self.needsInitialUnlock||![self.core hasLogin]||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;self.entryPending=NO;[self.autoReply checkOnEntry];}
 - (NSTimeInterval)lockDelay{NSNumber *delay=self.core.preferences[@"lockDelay"];return [@[@0,@30,@120]containsObject:delay]?delay.doubleValue:30;}
 - (void)options:(NSString *)kind{__weak typeof(self) weak=self;LabOptionsController *screen=[[LabOptionsController alloc]initWithCore:self.core autoReply:self.autoReply kind:kind changed:^{NativeController *s=weak;[s.settings refresh];if([kind isEqual:@"display"]){if([s.core.preferences[@"display"]isEqual:@"native"])[s showNative];else [s openOriginal:@"/home"];}}];[self.settings.navigationController pushViewController:screen animated:YES];}
 - (void)hideNative{if(self.nativeCard.parentViewController){[self.nativeCard suspend];[self.nativeCard willMoveToParentViewController:nil];[self.nativeCard.view removeFromSuperview];[self.nativeCard removeFromParentViewController];}}
@@ -143,7 +273,11 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
  if(![self.core hasLogin]||self.requiresUnlock)return;
  if([self.web.URL.host isEqual:@"digital-id.max.ru"]){NSUInteger generation=++self.originalGeneration;self.pendingDocument=nil;[self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];[self.web callAsyncJavaScript:@"if(window.__labFlushStorage)await window.__labFlushStorage();return true;" arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result,NSError *error){if(generation!=self.originalGeneration||self.requiresUnlock)return;if(error){[self.core log:@"native.web_storage_failed" fields:@{@"stage":@"native_switch"}];[self showError:@"storage_failed"];return;}[self.core cancelBiometry];self.activePage=NSUUID.UUID.UUIDString;[self.web stopLoading];[self.web loadHTMLString:@"" baseURL:nil];[self showNativeReady];}];}else[self showNativeReady];
 }
-- (void)showNativeReady{if(![self.core hasLogin]||self.requiresUnlock)return;self.originalGeneration++;self.pendingDocument=nil;[self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];self.temporaryOriginal=NO;self.web.hidden=YES;self.authScroll.hidden=YES;self.form.hidden=YES;self.canGoBack=NO;self.edgeBack.enabled=NO;self.view.backgroundColor=BG();self.topGradient.colors=@[(id)BG().CGColor,(id)BG().CGColor];if(!self.nativeCard){__weak typeof(self) weak=self;self.nativeCard=[[LabNativeIDController alloc]initWithCore:self.core openOriginal:^(NSString *path){[weak openOriginal:path];}];self.nativeCard.launched=^{[weak checkEntry];};self.nativeCard.createPhoto=^{[weak external:[NSURL URLWithString:@"gosuslugi://trustedphoto/create"]];};}if(!self.nativeCard.parentViewController){[self addChildViewController:self.nativeCard];self.nativeCard.view.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:self.nativeCard.view];[NSLayoutConstraint activateConstraints:@[[self.nativeCard.view.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.nativeCard.view.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],[self.nativeCard.view.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.nativeCard.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]]];[self.nativeCard didMoveToParentViewController:self];}}
+- (void)showNativeReady{if(![self.core hasLogin]||self.requiresUnlock)return;self.originalGeneration++;self.pendingDocument=nil;[self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];self.temporaryOriginal=NO;self.web.hidden=YES;self.authScroll.hidden=YES;[self.loading stopAnimating];self.form.hidden=YES;self.canGoBack=NO;self.edgeBack.enabled=NO;self.view.backgroundColor=BG();self.topGradient.colors=@[(id)BG().CGColor,(id)BG().CGColor];if(!self.nativeCard){__weak typeof(self) weak=self;self.nativeCard=[[LabNativeIDController alloc]initWithCore:self.core openOriginal:^(NSString *path){[weak openOriginal:path];}];self.nativeCard.launched=^{[weak checkEntry];};self.nativeCard.createPhoto=^{[weak external:[NSURL URLWithString:@"gosuslugi://trustedphoto/create"]];};}if(!self.nativeCard.parentViewController){[self addChildViewController:self.nativeCard];self.nativeCard.view.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:self.nativeCard.view];[NSLayoutConstraint activateConstraints:@[[self.nativeCard.view.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.nativeCard.view.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],[self.nativeCard.view.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.nativeCard.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]]];[self.nativeCard didMoveToParentViewController:self];
+  // A child installed after its parent appeared may not receive an initial
+  // appearance callback. The card coalesces this with viewDidAppear.
+  if(self.view.window&&self.tabBarController.selectedIndex==0)[self.nativeCard refresh];
+ }}
 - (void)openID{if([self.core.preferences[@"display"]isEqual:@"native"])[self showNative];else[self openOriginal:@"/home"];}
 - (void)configureOfficialScripts{
  [self finishDeleteConsent:NO];
@@ -163,20 +297,25 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
  if(self.requiresUnlock)return;if(self.nativeCard.parentViewController||!self.web.hidden)[self.core cancelBiometry];[self finishDeleteConsent:NO];self.currentOriginalPath=path;NSUInteger generation=++self.originalGeneration;self.pendingDocument=[@{@"/documents":@"documents",@"/document/passport/self":@"passport",@"/document/snils/self":@"snils",@"/document/oms/self":@"oms"}objectForKey:path];[self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];[self hideNative];
  if([self.core hasLogin]&&self.web.hidden)[self loginForm:@"restore"];self.status.text=@"Открываем Цифровой ID…";
  [self.core launch:LabDocumentStart(path) reply:^(id url,NSString *error){if(generation!=self.originalGeneration)return;if(error){[self showError:error];return;}
-  self.temporaryOriginal=[self.core.preferences[@"display"]isEqual:@"native"];self.web.hidden=NO;self.form.hidden=YES;self.authScroll.hidden=YES;self.canGoBack=NO;self.edgeBack.enabled=self.temporaryOriginal;self.surfaceGeneration++;[self loadOfficial:url generation:generation];[self checkEntry];
+  self.temporaryOriginal=[self.core.preferences[@"display"]isEqual:@"native"];self.web.hidden=NO;[self.loading stopAnimating];self.form.hidden=YES;self.authScroll.hidden=YES;self.canGoBack=NO;self.edgeBack.enabled=self.temporaryOriginal;self.surfaceGeneration++;[self loadOfficial:url generation:generation];[self checkEntry];
  }];
 }
 
 - (void)startQR{
  if([self.core hasLogin]){[self showError:@"already_authenticated"];return;}if(self.busy)return;
- [self endAuthBackground];[self.qrTimer invalidate];self.qrTimer=nil;self.qrTrack=nil;self.qrLink=nil;self.authToken=nil;self.challenge=nil;self.authUntil=nil;uint64_t revision=LabQRStart(&_qrFlow);self.stage=@"qr_creating";self.busy=YES;self.authBackgroundStopCause=nil;self.status.text=@"Создаём QR входа…";
+ [self endAuthBackground];[self.qrTimer invalidate];self.qrTimer=nil;self.qrTrack=nil;self.qrLink=nil;self.authToken=nil;self.challenge=nil;self.authUntil=nil;uint64_t revision=LabQRStart(&_qrFlow);self.stage=@"qr_creating";self.busy=YES;self.authBackgroundStopCause=nil;
+ [self clearForm];[self loginHeading:@"Вход по QR-коду"];
+ self.status=[self label:@"Запрашиваем код у MAX…" size:17];self.status.textAlignment=NSTextAlignmentNatural;
+ [self.form addArrangedSubview:self.status];[self.form addArrangedSubview:[self button:@"Отмена" action:@selector(resetLogin)]];
  [self.core connect:^(id v,NSString *error){if(revision!=self.qrFlow.revision)return;if(error){self.busy=NO;LabQRStop(&self->_qrFlow,revision,LabQRConnectionLost);[self showQRRecovery];return;}NSUInteger connection=self.core.activeConnectionID;
  [self.core request:288 payload:nil onConnection:connection reply:^(id value,NSString *e){if(revision!=self.qrFlow.revision)return;self.busy=NO;NSDictionary *qrParameters=e?nil:LabQRParameters(value);if(!qrParameters||!LabQRCreated(&self->_qrFlow,revision,connection,LabElapsedNow(),[qrParameters[@"ttl"]doubleValue])||connection!=self.core.activeConnectionID){LabQRStop(&self->_qrFlow,revision,connection==self.core.activeConnectionID?LabQRRejected:LabQRConnectionLost);[self showQRRecovery];return;}
  self.qrTrack=qrParameters[@"trackId"];self.qrLink=qrParameters[@"link"];self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];[self.core log:@"native.qr_ready" fields:@{@"ttlMs":@([qrParameters[@"ttl"]doubleValue]*1000)}];
  UIView *card=LabLoginQRCard(self.qrLink);if(!card){LabQRStop(&self->_qrFlow,revision,LabQRRejected);[self showQRRecovery];return;}
- [self clearForm];self.stage=@"qr";self.field=nil;self.submit=nil;[self.form addArrangedSubview:[self label:@"Вход в MAX" size:28]];
- self.status=[self label:@"Подтвердите вход в своём аккаунте MAX, затем вернитесь в Lab ID." size:15];[self.status.heightAnchor constraintGreaterThanOrEqualToConstant:38].active=YES;[self.form addArrangedSubview:self.status];[self.form addArrangedSubview:card];
- UIButton *open=[self button:@"Открыть MAX" action:@selector(openQR)];open.backgroundColor=Mint();[open setTitleColor:BG() forState:UIControlStateNormal];[self.form addArrangedSubview:open];[self.form addArrangedSubview:[self button:@"Другой способ входа" action:@selector(resetLogin)]];
+ [self clearForm];self.stage=@"qr";UILabel *heading=[self loginHeading:@"Вход по QR-коду"];
+ self.status=[self label:@"Откройте MAX или отсканируйте код в MAX на другом устройстве." size:16];
+ self.status.textAlignment=NSTextAlignmentNatural;[self.status.heightAnchor constraintGreaterThanOrEqualToConstant:ceil(self.status.font.lineHeight*3)].active=YES;[self.form addArrangedSubview:self.status];[self.form addArrangedSubview:card];
+ UIButton *open=[self button:@"Открыть MAX" action:@selector(openQR)];[self.form addArrangedSubview:open];[self.form addArrangedSubview:[self button:@"Другой способ входа" action:@selector(resetLogin)]];
+ if(self.view.window&&!self.privacy.superview)UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification,heading);
  __weak typeof(self) weak=self;self.qrTimer=[NSTimer scheduledTimerWithTimeInterval:[qrParameters[@"interval"]doubleValue] repeats:YES block:^(NSTimer *timer){[weak pollQR];}];
  }];}];
 }
@@ -188,9 +327,9 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
 - (void)showQRRecovery{
  [self.qrTimer invalidate];self.qrTimer=nil;self.busy=NO;self.qrTrack=nil;self.qrLink=nil;[self endAuthBackground];
  if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){[self.core close];return;}
- self.stage=@"qr_recovery";self.web.hidden=YES;self.form.hidden=NO;self.authScroll.hidden=NO;self.field=nil;self.submit=nil;[self clearForm];[self.form addArrangedSubview:[self label:self.qrFlow.reason==LabQRBackgroundExpired?@"Ожидание входа остановлено":@"Нужен новый QR" size:28]];
+ self.stage=@"qr_recovery";self.web.hidden=YES;self.form.hidden=NO;self.authScroll.hidden=NO;[self clearForm];[self loginHeading:self.qrFlow.reason==LabQRBackgroundExpired?@"Ожидание входа остановлено":@"Нужен новый QR-код"];
  NSString *reason=self.qrFlow.reason==LabQRExpired?@"Срок QR истёк. Создайте новый и подтвердите вход в MAX.":self.qrFlow.reason==LabQRRejected?@"Не удалось завершить подтверждение этого QR. Создайте новый код.":self.qrFlow.reason==LabQRBackgroundExpired?@"iOS завершила фоновое ожидание. Чтобы продолжить вход, создайте новый QR.":@"Соединение подтверждения прервалось. Старый QR больше не проверяется — создайте новый.";
- self.status=[self label:reason size:16];[self.form addArrangedSubview:self.status];[self.form addArrangedSubview:[self button:@"Создать новый QR" action:@selector(startQR)]];[self.form addArrangedSubview:[self button:@"Другой способ входа" action:@selector(resetLogin)]];
+ self.status=[self label:reason size:16];self.status.textAlignment=NSTextAlignmentNatural;[self.form addArrangedSubview:self.status];[self.form addArrangedSubview:[self button:@"Создать новый QR" action:@selector(startQR)]];[self.form addArrangedSubview:[self button:@"Другой способ входа" action:@selector(resetLogin)]];
  NSString *label=self.qrFlow.reason==LabQRExpired?@"expired":self.qrFlow.reason==LabQRRejected?@"rejected":self.qrFlow.reason==LabQRBackgroundExpired?@"background_expired":@"connection_lost";[self.core log:@"native.qr_recovery" fields:@{@"reason":label,@"cause":self.authBackgroundStopCause?:@"none"}];
 }
 - (void)pollQR{
@@ -249,7 +388,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
 }
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation{[self samplePageSurface];if(self.pendingDocument)[self.web evaluateJavaScript:[NSString stringWithFormat:@"window.__labOpenDocument?.(%@)",LabJSON(self.pendingDocument)] completionHandler:nil];}
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error{if(error.code!=NSURLErrorCancelled&&!self.web.hidden&&!self.nativeCard.parentViewController){[self loginForm:@"restore"];[self showError:@"network_failed"];}}
-- (void)receiveURL:(NSURL *)url{if(!url||url.absoluteString.length>4*1024*1024){[self.core log:@"native.return_shape" fields:LabLinkShape(url)];[self showError:@"invalid_callback"];return;}if([self.core hasLogin]&&((self.backgroundAt&&LabLockRequired(self.backgroundAt,LabElapsedNow(),[self lockDelay]))||self.needsInitialUnlock||self.requiresUnlock)){self.pendingReturnURL=url;[self.core log:@"native.return_deferred" fields:LabLinkShape(url)];return;}[self.core cancelBiometry];self.tabBarController.selectedIndex=0;[self.core callback:url reply:^(id target,NSString *e){if(target){self.currentOriginalPath=@"/home";[self hideNative];self.temporaryOriginal=[self.core.preferences[@"display"]isEqual:@"native"];self.edgeBack.enabled=YES;self.surfaceGeneration++;self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];self.web.hidden=NO;self.form.hidden=YES;self.authScroll.hidden=YES;self.originalGeneration++;self.pendingDocument=nil;[self loadOfficial:target generation:self.originalGeneration];}if(e)[self showError:e];}];}
+- (void)receiveURL:(NSURL *)url{if(!url||url.absoluteString.length>4*1024*1024){[self.core log:@"native.return_shape" fields:LabLinkShape(url)];[self showError:@"invalid_callback"];return;}if([self.core hasLogin]&&((self.backgroundAt&&LabLockRequired(self.backgroundAt,LabElapsedNow(),[self lockDelay]))||self.needsInitialUnlock||self.requiresUnlock)){self.pendingReturnURL=url;[self.core log:@"native.return_deferred" fields:LabLinkShape(url)];return;}[self.core cancelBiometry];self.tabBarController.selectedIndex=0;[self.core callback:url reply:^(id target,NSString *e){if(target){self.currentOriginalPath=@"/home";[self hideNative];self.temporaryOriginal=[self.core.preferences[@"display"]isEqual:@"native"];self.edgeBack.enabled=YES;self.surfaceGeneration++;self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];self.web.hidden=NO;[self.loading stopAnimating];self.form.hidden=YES;self.authScroll.hidden=YES;self.originalGeneration++;self.pendingDocument=nil;[self loadOfficial:target generation:self.originalGeneration];}if(e)[self showError:e];}];}
 - (void)menu{[self.notice removeFromSuperview];self.tabBarController.selectedIndex=1;[self.settings refresh];}
 - (void)checkBiometry{[self.core biometry:@"WebAppBiometryRequestAccess" args:@{} reply:^(id v,NSString *e){if(e)[self showError:e];else{[self.settings refresh];[self notify:@"Биометрия проверена на этом устройстве."];} }];}
 - (void)logoutPrompt{UIAlertController *confirm=[UIAlertController alertControllerWithTitle:@"Выйти из Lab ID?" message:@"Локальный вход и защищённые данные будут удалены. Ваш Цифровой ID в MAX сохранится." preferredStyle:UIAlertControllerStyleAlert];[confirm addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];[confirm addAction:[UIAlertAction actionWithTitle:@"Выйти" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){if(self.requiresUnlock||![self.core logout]){[self showError:@"storage_failed"];return;}[self.autoReply suspend];[self hideNative];self.nativeCard=nil;self.pendingReturnURL=nil;self.entryPending=YES;self.originalGeneration++;self.pendingDocument=nil;[self configureOfficialScripts];self.surfaceGeneration++;[self.web loadHTMLString:@"" baseURL:nil];self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];self.tabBarController.selectedIndex=0;[self resetLogin];[self.settings refresh];}]];[[self presenter]presentViewController:confirm animated:YES completion:nil];}
@@ -299,20 +438,64 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
  [window layoutIfNeeded];
 }
 - (void)background{self.entryPending=YES;[self.autoReply suspend];[self.nativeCard suspend];self.backgroundAt=LabElapsedNow();self.unlockAttempted=NO;self.unlockBusy=NO;self.lockGeneration++;self.unlockApproved=NO;[self.unlockContext invalidate];self.unlockContext=nil;BOOL retained=[self beginAuthBackground];if(retained)[self armAuthBackgroundDeadline];else{LabQRStop(&self->_qrFlow,self.qrFlow.revision,LabQRBackgroundStopReason(&self->_qrFlow,LabElapsedNow()));[self.core close];}[self.core log:@"native.background" fields:@{@"qrPending":@(self.qrTrack!=nil),@"authGraceGranted":@(retained),@"connectionReady":@(self.core.activeConnectionID!=0)}];}
-- (void)active{[self.core setTransportActive:YES];[self endAuthBackground];if(self.qrFlow.phase!=LabQRStopped)self.authBackgroundStopCause=nil;[self.core log:@"native.foreground" fields:@{@"qrPending":@(self.qrTrack!=nil)}];if(self.unlockApproved){[self finishUnlock];return;}if([self.core hasLogin]&&(self.requiresUnlock||(self.backgroundAt&&LabLockRequired(self.backgroundAt,LabElapsedNow(),[self lockDelay])))){self.requiresUnlock=YES;[self resign];self.privacyUnlock.hidden=NO;if(!self.unlockAttempted)[self unlock];return;}BOOL returned=self.backgroundAt!=0;self.backgroundAt=0;[self.privacy removeFromSuperview];if(self.qrFlow.phase==LabQRStopped){if(![self.stage isEqual:@"qr_recovery"])[self showQRRecovery];}else if(self.qrTrack)[self pollQR];if(self.nativeCard.parentViewController&&self.tabBarController.selectedIndex==0){if(returned)[self.nativeCard refresh];else[self.nativeCard resumeDisplay];}[self checkEntry];}
-- (void)finishUnlock{if(!self.unlockApproved||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;[self.core setTransportActive:YES];self.unlockApproved=NO;self.requiresUnlock=NO;
- if(self.tabBarController.selectedIndex==0&&!self.pendingReturnURL)[self.core offerUnlockContext:self.unlockContext];
+- (void)active {
+ [self.core setTransportActive:YES];[self endAuthBackground];
+ if(self.qrFlow.phase!=LabQRStopped)self.authBackgroundStopCause=nil;
+ [self.core log:@"native.foreground" fields:@{@"qrPending":@(self.qrTrack!=nil)}];
+ if(self.unlockApproved){[self finishUnlock];return;}
+ BOOL returned=self.backgroundAt!=0;
+ if([self.core hasLogin]&&(self.requiresUnlock||(returned&&LabLockRequired(self.backgroundAt,LabElapsedNow(),[self lockDelay])))){
+  self.requiresUnlock=YES;[self resign];
+  if(!self.unlockAttempted)[self unlock];
+  else self.privacyUnlock.hidden=self.unlockBusy;
+  return;
+ }
+ self.backgroundAt=0;
+ if(self.qrFlow.phase==LabQRStopped){
+  if(![self.stage isEqual:@"qr_recovery"])[self showQRRecovery];
+ }else if(self.qrTrack)[self pollQR];
+ if(self.nativeCard.parentViewController&&self.tabBarController.selectedIndex==0){
+  if(returned)[self.nativeCard refresh];
+  else [self.nativeCard resumeDisplay];
+ }
+ // A covered screen may have spent longer than the display limit inactive.
+ [self.privacy removeFromSuperview];[self checkEntry];
+}
+- (void)finishUnlock {
+ if(!self.unlockApproved||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+ [self.core setTransportActive:YES];self.unlockApproved=NO;self.requiresUnlock=NO;
+ NSURL *pending=self.pendingReturnURL;self.pendingReturnURL=nil;
+ BOOL returnToCard=self.backgroundAt&&!pending&&self.nativeCard.parentViewController&&
+                   !self.tabBarController.presentedViewController&&[self.core.preferences[@"display"]isEqual:@"native"];
+ if((self.tabBarController.selectedIndex==0||returnToCard)&&!pending)[self.core offerUnlockContext:self.unlockContext];
  else [self.unlockContext invalidate];
- self.unlockContext=nil;self.needsInitialUnlock=NO;self.backgroundAt=0;[self.privacy removeFromSuperview];NSURL *pending=self.pendingReturnURL;self.pendingReturnURL=nil;if(pending){self.authNeedsOpenID=NO;[self receiveURL:pending];}else if(self.authNeedsOpenID&&[self.core hasLogin]){self.authNeedsOpenID=NO;[self openID];}else if([self.core hasLogin]&&!self.web.URL&&!self.nativeCard.parentViewController)[self openID];else if(self.nativeCard.parentViewController&&self.tabBarController.selectedIndex==0)[self.nativeCard refresh];[self checkEntry];}
+ self.unlockContext=nil;self.needsInitialUnlock=NO;self.backgroundAt=0;
+ if(returnToCard)self.tabBarController.selectedIndex=0;
+ if(pending){
+  self.authNeedsOpenID=NO;[self receiveURL:pending];
+ }else if([self.core hasLogin]&&(self.authNeedsOpenID||(!self.nativeCard.parentViewController&&self.web.hidden))){
+  self.authNeedsOpenID=NO;[self openID];
+ }else if(self.nativeCard.parentViewController&&self.tabBarController.selectedIndex==0){
+  [self.nativeCard refresh];
+ }
+ [self.privacy removeFromSuperview];[self checkEntry];
+}
 - (void)unlock {
  if(!self.requiresUnlock||self.unlockBusy||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
- self.needsInitialUnlock=NO;self.unlockBusy=YES;self.unlockAttempted=YES;
+ self.needsInitialUnlock=NO;self.unlockBusy=YES;self.privacyUnlock.hidden=YES;
+ BOOL firstAttempt=!self.unlockAttempted;self.unlockAttempted=YES;
  LAContext *context=LAContext.new;self.unlockContext=context;NSUInteger generation=self.lockGeneration;
- if(![context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil]){
+ // Prefer the policy matching the Keychain ACL. A manual retry or unavailable
+ // sensor can still use the device passcode for the app, never for the ID key.
+ BOOL useBiometry=firstAttempt&&[self.core.record[@"bioToken"]boolValue]&&[self.core.record[@"bioAllowed"]boolValue]&&
+                  [context canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:nil];
+ LAPolicy policy=useBiometry?LAPolicyDeviceOwnerAuthenticationWithBiometrics:LAPolicyDeviceOwnerAuthentication;
+ if(useBiometry)context.localizedFallbackTitle=@"";
+ if(![context canEvaluatePolicy:policy error:nil]){
   self.unlockBusy=NO;self.unlockContext=nil;self.privacyUnlock.hidden=NO;return;
  }
  NSString *reason=[self.core.record[@"bioToken"]boolValue]?@"Открыть Lab ID и получить доступ к Цифровому ID":@"Открыть Lab ID";
- [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:reason reply:^(BOOL success,NSError *error){
+ [context evaluatePolicy:policy localizedReason:reason reply:^(BOOL success,NSError *error){
   dispatch_async(dispatch_get_main_queue(),^{
    if(generation!=self.lockGeneration||self.unlockContext!=context)return;
    self.unlockBusy=NO;
@@ -348,9 +531,33 @@ static UIColor *Mint(void){return [UIColor colorWithRed:182/255.0 green:245/255.
  NSDictionary *actions=@{@"open":[^{NativeController *c=owner;c.tabBarController.selectedIndex=0;if([c.core hasLogin])[c openID];else[c resetLogin];} copy],@"biometry":[^{[owner checkBiometry];} copy],@"display":[^{[owner options:@"display"];} copy],@"autoreply":[^{[owner options:@"autoreply"];} copy],@"lock":[^{[owner options:@"lock"];} copy],@"brightness":[^{[owner options:@"brightness"];} copy],@"report":[^{[owner exportReport];} copy],@"cancel":[^{NativeController *c=owner;if(![c.core cancelExternal])[c showError:@"operation_busy"];[c.settings refresh];} copy],@"logout":[^{[owner logoutPrompt];} copy]};
  LabSettingsController *settings=[[LabSettingsController alloc]initWithCore:self.controller.core actions:actions];self.controller.settings=settings;
  UINavigationController *settingsNav=[[UINavigationController alloc]initWithRootViewController:settings];settingsNav.navigationBar.prefersLargeTitles=YES;settingsNav.view.backgroundColor=BG();UINavigationBarAppearance *nav=[UINavigationBarAppearance new];[nav configureWithOpaqueBackground];nav.backgroundColor=BG();nav.shadowColor=UIColor.clearColor;nav.titleTextAttributes=@{NSForegroundColorAttributeName:UIColor.whiteColor};nav.largeTitleTextAttributes=@{NSForegroundColorAttributeName:UIColor.whiteColor};settingsNav.navigationBar.standardAppearance=nav;settingsNav.navigationBar.scrollEdgeAppearance=nav;
- self.controller.tabBarItem=[[UITabBarItem alloc]initWithTitle:nil image:[UIImage systemImageNamed:@"qrcode"] selectedImage:[UIImage systemImageNamed:@"qrcode"]];settingsNav.tabBarItem=[[UITabBarItem alloc]initWithTitle:nil image:[UIImage systemImageNamed:@"slider.horizontal.3"] selectedImage:[UIImage systemImageNamed:@"slider.horizontal.3"]];
- self.controller.tabBarItem.accessibilityLabel=@"Цифровой ID";settingsNav.tabBarItem.accessibilityLabel=@"Настройки";for(UITabBarItem *item in @[self.controller.tabBarItem,settingsNav.tabBarItem]){item.imageInsets=UIEdgeInsetsMake(6,0,-6,0);}
- LabShellController *shell=[LabShellController new];shell.viewControllers=@[self.controller,settingsNav];shell.reselectID=^{NativeController *c=owner;if(c.requiresUnlock||c.needsInitialUnlock)return;if([c.core hasLogin]){if(c.nativeCard.parentViewController)[c.nativeCard returnHome];else[c openID];}};self.window.rootViewController=shell;[self.window makeKeyAndVisible];
+ UINavigationController *home=[[UINavigationController alloc] initWithRootViewController:self.controller];
+ home.navigationBar.standardAppearance=nav;
+ home.navigationBar.scrollEdgeAppearance=nav;
+ UIButtonConfiguration *brand=[UIButtonConfiguration plainButtonConfiguration];
+ brand.title=@"Lab ID";
+ brand.baseForegroundColor=UIColor.labelColor;
+ brand.imagePadding=6;
+ brand.contentInsets=NSDirectionalEdgeInsetsMake(0,0,0,0);
+ UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(24,24)];
+ brand.image=[[renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx){
+    [Mint() setFill];UIRectFill(CGRectMake(1,1,6,22));UIRectFill(CGRectMake(1,17,20,6));
+    [UIColor.whiteColor setFill];UIRectFill(CGRectMake(12,1,11,6));UIRectFill(CGRectMake(17,1,6,13));
+ }] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+ UIButton *logo=[UIButton buttonWithConfiguration:brand primaryAction:[UIAction actionWithHandler:^(UIAction *action){
+    NativeController *c=owner;
+    if(c.requiresUnlock||c.needsInitialUnlock||![c.core hasLogin])return;
+    if(c.nativeCard.parentViewController)[c.nativeCard returnHome];
+    else if(c.temporaryOriginal)[c showNative];
+    else if(c.canGoBack)[c goBack];
+ }]];
+ logo.accessibilityLabel=@"Lab ID";
+ [logo.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+ self.controller.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithCustomView:logo];
+ self.controller.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithImage:[UIImage systemImageNamed:@"gearshape"] style:UIBarButtonItemStylePlain target:self.controller action:@selector(menu)];
+ LabShellController *shell=[LabShellController new];
+ shell.viewControllers=@[home,settingsNav];[shell refreshTabs];
+ self.window.rootViewController=shell;[self.window makeKeyAndVisible];
  if(options.URLContexts.count==1)[self.controller receiveURL:options.URLContexts.anyObject.URL];
 }
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts {

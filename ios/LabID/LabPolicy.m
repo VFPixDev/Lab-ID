@@ -1,6 +1,9 @@
 #import "LabPolicy.h"
 #import <math.h>
 #include <time.h>
+#ifdef __APPLE__
+#import <CoreFoundation/CoreFoundation.h>
+#endif
 NSTimeInterval LabElapsedNow(void){
 #ifdef __APPLE__
  // Darwin's monotonic clock includes sleep. Never persist its absolute value.
@@ -16,7 +19,14 @@ BOOL LabUnlockReadAllowed(NSString *account,NSString *current,NSTimeInterval iss
  return [account isKindOfClass:NSString.class]&&account.length&&[account isEqual:current]&&issued>0&&!LabLockRequired(issued,now,20);
 }
 static BOOL Dict(id v){return [v isKindOfClass:NSDictionary.class];}
-static BOOL Number(id v){return [v isKindOfClass:NSNumber.class]&&strcmp([v objCType],@encode(BOOL))!=0;}
+static BOOL Number(id v){
+ if(![v isKindOfClass:NSNumber.class])return NO;
+#ifdef __APPLE__
+ return CFGetTypeID((__bridge CFTypeRef)v)!=CFBooleanGetTypeID();
+#else
+ return strcmp([v objCType],@encode(BOOL))!=0;
+#endif
+}
 BOOL LabAuthorizationGranted(id response){
  id allowed=[LabIDResponse(response)objectForKey:@"authorization_status"];
  return [allowed isKindOfClass:NSNumber.class]&&[allowed isEqual:@(YES)];

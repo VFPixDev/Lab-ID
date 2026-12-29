@@ -75,6 +75,8 @@ int main(void){@autoreleasepool{
  [record setObject:@{@"display":@"native"} forKey:@"preferences"];
  CHECK([LabPreferredDisplay(record)isEqual:@"native"]);
  CHECK([LabPreferredDisplay(nil)isEqual:@"original"]);
+ CHECK(!LabProfileBound(@{@"device_id":@"device-a",@"timestamp":@(YES)},@"device-a",@(YES)));
+ CHECK(!LabQRIsFresh(NAN,100));CHECK(!LabQRIsFresh(100,INFINITY));
  CHECK(LabQRIsFresh(1000,1000));CHECK(LabQRIsFresh(1000,1014.999));
  CHECK(!LabQRIsFresh(1000,1015));CHECK(!LabQRIsFresh(1000,2000));
  CHECK(!LabQRIsFresh(1000,999));CHECK(!LabQRIsFresh(0,1));

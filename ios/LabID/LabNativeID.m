@@ -4,11 +4,29 @@
 #import <CommonCrypto/CommonHMAC.h>
 #import <CoreImage/CoreImage.h>
 #import <QuartzCore/QuartzCore.h>
-static UIColor *BG(void){return [UIColor colorWithRed:16/255.0 green:20/255.0 blue:22/255.0 alpha:1];}
-static UIColor *Mint(void){return [UIColor colorWithRed:185/255.0 green:245/255.0 blue:207/255.0 alpha:1];}
+static UIColor *BG(void){return UIColor.blackColor;}
+static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.0 blue:210/255.0 alpha:1];}
 static CGRect Frame(LabRect r){return CGRectMake(r.x,r.y,r.width,r.height);}
-static UIImage *QR(NSString *value){if(!value.length)return nil;CIFilter *f=[CIFilter filterWithName:@"CIQRCodeGenerator"];[f setValue:[value dataUsingEncoding:NSUTF8StringEncoding]forKey:@"inputMessage"];[f setValue:@"M" forKey:@"inputCorrectionLevel"];CIImage *image=[f.outputImage imageByApplyingTransform:CGAffineTransformMakeScale(10,10)];if(!image)return nil;static CIContext *context;static dispatch_once_t once;dispatch_once(&once,^{context=[CIContext contextWithOptions:nil];});CGImageRef cg=[context createCGImage:image fromRect:image.extent];UIImage *out=cg?[UIImage imageWithCGImage:cg]:nil;if(cg)CGImageRelease(cg);if(!out)return nil;CGFloat side=out.size.width+80;UIGraphicsBeginImageContextWithOptions(CGSizeMake(side,side),YES,1);[UIColor.whiteColor setFill];UIRectFill(CGRectMake(0,0,side,side));CGContextSetInterpolationQuality(UIGraphicsGetCurrentContext(),kCGInterpolationNone);[out drawInRect:CGRectMake(40,40,out.size.width,out.size.height)];UIImage *quiet=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();return quiet;}
-
+static UIImage *QR(NSString *value){
+ if(!value.length)return nil;
+ CIFilter *filter=[CIFilter filterWithName:@"CIQRCodeGenerator"];
+ [filter setValue:[value dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
+ [filter setValue:@"M" forKey:@"inputCorrectionLevel"];
+ CIImage *code=filter.outputImage;
+ if(!code)return nil;
+ // Preserve four white modules on every side before the integer scale.
+ CIImage *white=[[CIImage imageWithColor:[CIColor colorWithRed:1 green:1 blue:1]]
+                  imageByCroppingToRect:CGRectInset(code.extent,-4,-4)];
+ CIImage *image=[[code imageByCompositingOverImage:white] imageByApplyingTransform:CGAffineTransformMakeScale(10,10)];
+ static CIContext *context;
+ static dispatch_once_t once;
+ dispatch_once(&once,^{context=[CIContext contextWithOptions:nil];});
+ CGImageRef cg=[context createCGImage:image fromRect:image.extent];
+ if(!cg)return nil;
+ UIImage *result=[UIImage imageWithCGImage:cg];
+ CGImageRelease(cg);
+ return result;
+}
 
 // Fixed-size symbol tiles avoid UIButtonConfiguration's variable glyph metrics.
 @interface LabDocumentShortcut : UIControl
@@ -21,19 +39,21 @@ static UIImage *QR(NSString *value){if(!value.length)return nil;CIFilter *f=[CIF
 - (instancetype)initWithIcon:(NSString *)icon title:(NSString *)title{
  if((self=[super init])){
   self.isAccessibilityElement=YES;self.accessibilityLabel=title;self.accessibilityTraits=UIAccessibilityTraitButton;
-  self.tile=[UIView new];self.tile.userInteractionEnabled=NO;self.tile.layer.cornerRadius=16;self.tile.backgroundColor=[UIColor colorWithRed:29/255.0 green:36/255.0 blue:39/255.0 alpha:1];[self addSubview:self.tile];
-  UIImageSymbolConfiguration *style=[UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightRegular];self.symbol=[[UIImageView alloc]initWithImage:[UIImage systemImageNamed:icon withConfiguration:style]];self.symbol.contentMode=UIViewContentModeScaleAspectFit;self.symbol.tintColor=[UIColor colorWithWhite:0.91 alpha:1];[self.tile addSubview:self.symbol];
+  self.tile=[UIView new];self.tile.userInteractionEnabled=NO;self.tile.layer.cornerRadius=16;self.tile.backgroundColor=UIColor.secondarySystemBackgroundColor;[self addSubview:self.tile];
+  UIImageSymbolConfiguration *style=[UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightRegular];self.symbol=[[UIImageView alloc]initWithImage:[UIImage systemImageNamed:icon withConfiguration:style]];self.symbol.contentMode=UIViewContentModeScaleAspectFit;self.symbol.tintColor=Mint();[self.tile addSubview:self.symbol];
   self.caption=[UILabel new];self.caption.text=title;self.caption.textColor=[UIColor colorWithWhite:0.86 alpha:1];self.caption.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];self.caption.adjustsFontForContentSizeCategory=YES;self.caption.textAlignment=NSTextAlignmentCenter;self.caption.numberOfLines=0;self.caption.isAccessibilityElement=NO;[self addSubview:self.caption];
  }return self;
 }
 - (void)layoutSubviews{[super layoutSubviews];CGFloat side=MIN(52,MAX(44,self.bounds.size.width-12));self.tile.frame=CGRectMake((self.bounds.size.width-side)/2,0,side,side);self.symbol.frame=CGRectMake((side-24)/2,(side-24)/2,24,24);self.caption.frame=CGRectMake(0,side+8,self.bounds.size.width,MAX(0,self.bounds.size.height-side-8));}
-- (void)setHighlighted:(BOOL)highlighted{[super setHighlighted:highlighted];self.tile.backgroundColor=highlighted?[Mint() colorWithAlphaComponent:0.18]:[UIColor colorWithRed:29/255.0 green:36/255.0 blue:39/255.0 alpha:1];}
+- (void)setHighlighted:(BOOL)highlighted{[super setHighlighted:highlighted];self.tile.backgroundColor=highlighted?[Mint() colorWithAlphaComponent:0.18]:UIColor.secondarySystemBackgroundColor;}
 @end
 @interface LabNativeIDController ()
 @property(nonatomic,strong) LabCore *core;
 @property(nonatomic,copy) void(^openOriginal)(NSString *);
 @property(nonatomic,strong) UIImageView *photo,*qr;
-@property(nonatomic,strong) UILabel *status,*name;
+@property(nonatomic,strong) UILabel *status,*name,*subtitle,*refreshLabel;
+@property(nonatomic,strong) UIView *panel;
+@property(nonatomic,strong) CAGradientLayer *gradient;
 @property(nonatomic,strong) UIButton *unlock,*photoButton,*originalButton;
 @property(nonatomic,strong) UIStackView *statusPanel;
 @property(nonatomic,strong) UIView *stage,*documents,*card,*identity;
@@ -58,9 +78,41 @@ static UIImage *QR(NSString *value){if(!value.length)return nil;CIFilter *f=[CIF
  [super viewDidLoad];self.view.backgroundColor=BG();self.view.tintColor=Mint();
  self.scroll=[UIScrollView new];self.scroll.alwaysBounceVertical=YES;self.scroll.showsVerticalScrollIndicator=NO;self.scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;[self.view addSubview:self.scroll];self.stage=[UIView new];[self.scroll addSubview:self.stage];
  self.refreshControl=[UIRefreshControl new];self.refreshControl.tintColor=Mint();[self.refreshControl addTarget:self action:@selector(pullRefresh) forControlEvents:UIControlEventValueChanged];self.scroll.refreshControl=self.refreshControl;
- self.identity=[UIView new];self.identity.hidden=YES;[self.stage addSubview:self.identity];self.photo=[UIImageView new];self.photo.contentMode=UIViewContentModeScaleAspectFill;self.photo.clipsToBounds=YES;self.photo.layer.cornerRadius=22;self.photo.backgroundColor=[UIColor colorWithWhite:1 alpha:0.06];self.photo.accessibilityLabel=@"Фото владельца ID";self.photo.isAccessibilityElement=YES;[self.identity addSubview:self.photo];self.name=[UILabel new];self.name.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle3];self.name.adjustsFontForContentSizeCategory=YES;self.name.textColor=UIColor.labelColor;self.name.numberOfLines=0;[self.identity addSubview:self.name];
+ self.panel=[UIView new];
+ self.panel.userInteractionEnabled=NO;
+ self.panel.hidden=YES;
+ self.panel.clipsToBounds=YES;
+ self.panel.layer.cornerRadius=30;
+ self.panel.layer.cornerCurve=kCACornerCurveContinuous;
+ self.panel.layer.borderWidth=1;
+ self.panel.layer.borderColor=[Mint() colorWithAlphaComponent:0.20].CGColor;
+ self.gradient=[CAGradientLayer layer];
+ self.gradient.startPoint=CGPointMake(1,0);
+ self.gradient.endPoint=CGPointMake(0.35,0.82);
+ self.gradient.colors=@[(id)[UIColor colorWithRed:0.22 green:0.42 blue:0.35 alpha:1].CGColor,
+                        (id)[UIColor colorWithRed:0.08 green:0.24 blue:0.21 alpha:1].CGColor,
+                        (id)[UIColor colorWithRed:0.063 green:0.106 blue:0.094 alpha:1].CGColor];
+ [self.panel.layer addSublayer:self.gradient];
+ [self.stage addSubview:self.panel];
+ self.refreshLabel=[UILabel new];
+ self.refreshLabel.text=@"↻  Автообновление QR";
+ self.refreshLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+ self.refreshLabel.adjustsFontForContentSizeCategory=YES;
+ self.refreshLabel.textColor=[UIColor colorWithWhite:0.85 alpha:1];
+ self.refreshLabel.textAlignment=NSTextAlignmentCenter;
+ self.refreshLabel.numberOfLines=0;
+ self.refreshLabel.hidden=YES;
+ [self.stage addSubview:self.refreshLabel];
+ self.identity=[UIView new];self.identity.hidden=YES;[self.stage addSubview:self.identity];self.photo=[UIImageView new];self.photo.contentMode=UIViewContentModeScaleAspectFill;self.photo.clipsToBounds=YES;self.photo.layer.cornerRadius=16;self.photo.backgroundColor=[UIColor colorWithWhite:1 alpha:0.06];self.photo.accessibilityLabel=@"Фото владельца ID";self.photo.isAccessibilityElement=YES;[self.identity addSubview:self.photo];self.name=[UILabel new];self.name.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];self.name.adjustsFontForContentSizeCategory=YES;self.name.textColor=UIColor.labelColor;self.name.numberOfLines=0;[self.identity addSubview:self.name];
+ self.subtitle=[UILabel new];
+ self.subtitle.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+ self.subtitle.adjustsFontForContentSizeCategory=YES;
+ self.subtitle.textColor=[UIColor colorWithWhite:0.83 alpha:1];
+ self.subtitle.numberOfLines=0;
+ self.subtitle.text=@"Цифровой ID";
+ [self.identity addSubview:self.subtitle];
  self.photoButton=[UIButton buttonWithType:UIButtonTypeCustom];[self.photoButton setImage:[UIImage systemImageNamed:@"camera" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightRegular]] forState:UIControlStateNormal];self.photoButton.tintColor=Mint();self.photoButton.layer.cornerRadius=18;self.photoButton.accessibilityLabel=@"Добавить фото через Госуслуги";[self.photoButton addTarget:self action:@selector(photoTapped) forControlEvents:UIControlEventTouchUpInside];self.photoButton.backgroundColor=[UIColor colorWithWhite:1 alpha:0.06];self.photoButton.hidden=YES;[self.stage addSubview:self.photoButton];
- self.card=[UIView new];self.card.backgroundColor=UIColor.whiteColor;self.card.layer.cornerRadius=24;self.card.clipsToBounds=YES;self.card.hidden=YES;[self.stage addSubview:self.card];self.qr=[UIImageView new];self.qr.contentMode=UIViewContentModeScaleAspectFit;self.qr.backgroundColor=UIColor.whiteColor;self.qr.layer.magnificationFilter=kCAFilterNearest;self.qr.layer.minificationFilter=kCAFilterNearest;self.qr.accessibilityLabel=@"QR Цифрового ID";self.qr.isAccessibilityElement=YES;[self.card addSubview:self.qr];
+ self.card=[UIView new];self.card.backgroundColor=UIColor.whiteColor;self.card.layer.cornerRadius=20;self.card.clipsToBounds=YES;self.card.hidden=YES;[self.stage addSubview:self.card];self.qr=[UIImageView new];self.qr.contentMode=UIViewContentModeScaleAspectFit;self.qr.backgroundColor=UIColor.whiteColor;self.qr.layer.magnificationFilter=kCAFilterNearest;self.qr.layer.minificationFilter=kCAFilterNearest;self.qr.accessibilityLabel=@"QR Цифрового ID";self.qr.isAccessibilityElement=YES;[self.card addSubview:self.qr];
  self.documents=[UIView new];self.documents.hidden=YES;[self.stage addSubview:self.documents];NSMutableArray *shortcuts=[NSMutableArray array];NSArray *icons=@[@"person.text.rectangle",@"checkmark.shield",@"cross",@"arrow.right"],*titles=@[@"Паспорт",@"СНИЛС",@"ОМС",@"Все"];
  for(NSUInteger i=0;i<4;i++){LabDocumentShortcut *b=[[LabDocumentShortcut alloc]initWithIcon:icons[i] title:titles[i]];b.tag=i;[b addTarget:self action:@selector(document:) forControlEvents:UIControlEventTouchUpInside];[self.documents addSubview:b];[shortcuts addObject:b];}self.shortcuts=shortcuts;
  self.activity=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];self.activity.hidesWhenStopped=YES;self.activity.hidden=YES;
@@ -73,16 +125,39 @@ static UIImage *QR(NSString *value){if(!value.length)return nil;CIFilter *f=[CIF
 - (void)textSizeChanged:(NSNotification *)notification{[self.view setNeedsLayout];}
 - (void)viewDidLayoutSubviews{
  [super viewDidLayoutSubviews];CGRect safe=self.view.safeAreaLayoutGuide.layoutFrame;self.scroll.frame=safe;CGFloat width=safe.size.width,height=safe.size.height;if(width<=0||height<=0)return;
- LabIDLayout provisional=LabIDLayoutMake(width,height,84,1);CGFloat column=MAX(1,provisional.documents.width/4),caption=16;
- for(LabDocumentShortcut *b in self.shortcuts){caption=MAX(caption,[b.caption sizeThatFits:CGSizeMake(column,CGFLOAT_MAX)].height);}
- CGFloat docsHeight=52+8+ceil(caption)+4;LabIDLayout headerProbe=LabIDLayoutMake(width,height,docsHeight,1);CGFloat nameWidth=MAX(1,headerProbe.header.width-headerProbe.photo.width-16);CGFloat nameHeight=self.name.hidden?0:ceil([self.name sizeThatFits:CGSizeMake(nameWidth,CGFLOAT_MAX)].height);LabIDLayout layout=LabIDLayoutMake(width,height,docsHeight,MAX(1,nameHeight+8));
+ LabIDLayout probe=LabIDLayoutMake(width,height,84,64,20);
+ CGFloat column=MAX(1,probe.documents.width/4),caption=16;
+ for(LabDocumentShortcut *b in self.shortcuts){
+  caption=MAX(caption,[b.caption sizeThatFits:CGSizeMake(column,CGFLOAT_MAX)].height);
+ }
+ CGFloat docsHeight=64+ceil(caption);
+ CGFloat nameWidth=MAX(1,probe.header.width-80);
+ CGFloat nameHeight=self.name.hidden?0:ceil([self.name sizeThatFits:CGSizeMake(nameWidth,CGFLOAT_MAX)].height)+4;
+ CGFloat subtitleHeight=ceil([self.subtitle sizeThatFits:CGSizeMake(nameWidth,CGFLOAT_MAX)].height);
+ CGFloat footerHeight=ceil([self.refreshLabel sizeThatFits:CGSizeMake(probe.footer.width,CGFLOAT_MAX)].height);
+ LabIDLayout layout=LabIDLayoutMake(width,height,docsHeight,nameHeight+subtitleHeight,footerHeight);
  BOOL dashboard=!self.identity.hidden||!self.card.hidden||!self.documents.hidden;
- self.identity.frame=Frame(layout.header);self.photo.frame=CGRectMake(0,layout.photo.y-layout.header.y,layout.photo.width,layout.photo.height);self.name.frame=CGRectMake(layout.photo.width+16,0,MAX(0,layout.header.width-layout.photo.width-16),layout.header.height);
+ self.panel.hidden=!dashboard;
+ self.panel.frame=Frame(layout.panel);
+ [CATransaction begin];
+ [CATransaction setDisableActions:YES];
+ self.gradient.frame=self.panel.bounds;
+ [CATransaction commit];
+ self.refreshLabel.hidden=self.card.hidden;
+ self.refreshLabel.frame=Frame(layout.footer);
+ self.identity.frame=Frame(layout.header);
+ self.photo.frame=CGRectMake(0,layout.photo.y-layout.header.y,layout.photo.width,layout.photo.height);
+ CGFloat textX=layout.photo.width+16,textY=(layout.header.height-nameHeight-subtitleHeight)/2;
+ CGFloat textWidth=MAX(1,layout.header.width-textX);
+ self.name.frame=CGRectMake(textX,textY,textWidth,nameHeight);
+ self.subtitle.frame=CGRectMake(textX,textY+nameHeight,textWidth,subtitleHeight);
  self.photoButton.frame=Frame(layout.photo);
- self.card.frame=Frame(layout.qr);self.qr.frame=CGRectInset(self.card.bounds,4,4);self.documents.frame=Frame(layout.documents);
+ self.card.frame=Frame(layout.qr);
+ self.qr.frame=self.card.bounds;
+ self.documents.frame=Frame(layout.documents);
  CGFloat itemWidth=self.documents.bounds.size.width/4;for(NSUInteger i=0;i<self.shortcuts.count;i++)self.shortcuts[i].frame=CGRectMake(itemWidth*i,0,itemWidth,docsHeight);
- CGFloat panelWidth=MIN(360,MAX(0,width-48));CGSize panelSize=[self.statusPanel systemLayoutSizeFittingSize:CGSizeMake(panelWidth,UILayoutFittingCompressedSize.height) withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];CGFloat panelHeight=MAX(80,ceil(panelSize.height));
- CGFloat contentHeight=dashboard?layout.contentHeight:MAX(height,panelHeight+48);CGFloat center=dashboard?layout.qr.y+layout.qr.height/2:contentHeight/2;
+ CGFloat panelWidth=dashboard?layout.qr.width:MIN(360,MAX(0,width-48));CGSize panelSize=[self.statusPanel systemLayoutSizeFittingSize:CGSizeMake(panelWidth,UILayoutFittingCompressedSize.height) withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];CGFloat panelHeight=MAX(80,ceil(panelSize.height));
+ CGFloat contentHeight=dashboard?layout.contentHeight:MAX(height,panelHeight+48);CGFloat center=contentHeight/2;
  CGFloat panelY=dashboard?layout.qr.y+MAX(0,(layout.qr.height-panelHeight)/2):MAX(24,center-panelHeight/2);
  self.statusPanel.frame=CGRectMake((width-panelWidth)/2,panelY,panelWidth,panelHeight);
  if(dashboard&&!self.statusPanel.hidden&&panelY+panelHeight+24>self.documents.frame.origin.y){CGRect frame=self.documents.frame;frame.origin.y=panelY+panelHeight+24;self.documents.frame=frame;contentHeight=MAX(contentHeight,CGRectGetMaxY(frame)+24);}

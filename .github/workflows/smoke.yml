@@ -1,0 +1,69 @@
+name: First launch
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Boot a clean iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for os,devices in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if ".iOS-" in os for d in devices if "iPhone" in d["name"]))')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+      - name: Compile simulator build
+        working-directory: ios
+        run: |
+          curl -fsSL --retry 3 https://github.com/xtool-org/xtool/releases/download/1.25.1/xtool.app.zip -o "$RUNNER_TEMP/xtool.zip"
+          echo "0aa1d08ee2aee34b0df47ae2fe24df4e162bf547f7699c0fb25bfb4c49a372c5  $RUNNER_TEMP/xtool.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/xtool.zip" "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xtool.app/Contents/Resources/bin/xtool" dev build --triple arm64-apple-ios-simulator
+          codesign -s - --force xtool/LabID.app
+      - name: Check that the login screen launches
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" ios/xtool/LabID.app
+          xcrun simctl launch "$UDID" ru.pixdev.labid
+          sleep 6
+          xcrun simctl io "$UDID" screenshot iphone.png
+          xcrun simctl terminate "$UDID" ru.pixdev.labid
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-login
+          path: iphone.png
+          retention-days: 3
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Boot empty Android emulator
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --name lab --package "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd lab -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+      - run: cd android && ./gradlew --no-daemon assembleDebug
+      - name: Check activity and login controls without sending data
+        run: |
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb install android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell input keyevent 82
+          adb shell am start -W -n ru.pixdev.labid/.MainActivity
+          sleep 5
+          adb shell pidof ru.pixdev.labid
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb exec-out cat /sdcard/ui.xml > "$RUNNER_TEMP/ui.xml"
+          grep -q 'Получить код' "$RUNNER_TEMP/ui.xml"
+          grep -q 'QR' "$RUNNER_TEMP/ui.xml"

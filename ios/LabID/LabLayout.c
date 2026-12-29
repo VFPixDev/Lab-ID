@@ -1,28 +1,25 @@
 #include "LabLayout.h"
 #include <math.h>
-static double min(double a,double b){return a<b?a:b;}
-static double max(double a,double b){return a>b?a:b;}
-LabIDLayout LabIDLayoutMake(double width,double height,double documentHeight,double minimumHeaderHeight){
- double w=isfinite(width)?max(0,width):0,h=isfinite(height)?max(0,height):0;
- double margin=min(w/2,w<360?20:24),side=max(0,min(380,w-2*margin));
- double docs=isfinite(documentHeight)?max(68,documentHeight):80;
- double header=isfinite(minimumHeaderHeight)?max(0,minimumHeaderHeight):0;int hasPhoto=header>0;
- double fullMinimum=48+(hasPhoto?max(88,header)+28:0)+side+32+docs;
- int compact=h<fullMinimum;double edge=compact?16:24,photo=hasPhoto?min(side,compact?56:88):0;
- double upper=hasPhoto?(compact?12:28):0,lower=compact?16:32;
- double headerHeight=hasPhoto?max(photo,header):0;
- double minimum=edge*2+headerHeight+upper+side+lower+docs;
- double extra=max(0,h-minimum);
- // Anchor documents near the bottom; share remaining room around the QR.
- double above=hasPhoto?extra*0.42:extra*0.5,below=extra-above;
- LabIDLayout layout={0};layout.header=(LabRect){(w-side)/2,edge,side,headerHeight};layout.photo=(LabRect){(w-side)/2,edge+(headerHeight-photo)/2,photo,photo};
- layout.qr=(LabRect){(w-side)/2,edge+headerHeight+upper+above,side,side};
- layout.documents=(LabRect){(w-side)/2,layout.qr.y+side+lower+below,side,docs};
- layout.contentHeight=max(h,layout.documents.y+docs+edge);return layout;
-}
-LabRect LabTabHitFrame(double width,double height,double bottomInset,int index){
- double w=isfinite(width)?max(0,width):0,h=isfinite(height)?max(0,height):0;
- double bottom=isfinite(bottomInset)?max(0,bottomInset):0;
- double active=max(0,h-min(h,bottom)),target=min(44,active),column=min(w,520)/2;
- return (LabRect){(w-column*2)/2+column*(index==1?1:0),max(0,(active-target)/2),column,target};
+
+LabIDLayout LabIDLayoutMake(double width,double height,double documentHeight,
+                           double minimumHeaderHeight,double footerHeight){
+    double w=isfinite(width)?fmax(0,width):0,h=isfinite(height)?fmax(0,height):0;
+    double docs=isfinite(documentHeight)?fmax(68,documentHeight):80;
+    double header=isfinite(minimumHeaderHeight)?fmax(0,minimumHeaderHeight):0;
+    double footer=isfinite(footerHeight)?fmax(20,footerHeight):20;
+    double inset=fmin(w/4,w<360?10:18);
+    double side=fmax(0,fmin(380,w-4*inset)),x=(w-side)/2;
+    int compact=h<side+fmax(64,header)+docs+footer+130;
+    double gap=compact?12:18,photo=fmin(side,compact?52:64);
+    double top=compact?8:24;
+    double headerHeight=fmax(photo,header);
+    LabIDLayout l={0};
+    l.header=(LabRect){x,top+inset,side,headerHeight};
+    l.photo=(LabRect){x,l.header.y+(headerHeight-photo)/2,photo,photo};
+    l.qr=(LabRect){x,l.header.y+headerHeight+gap,side,side};
+    l.footer=(LabRect){x,l.qr.y+side+12,side,footer};
+    l.panel=(LabRect){x-inset,top,side+2*inset,l.footer.y+footer+14-top};
+    l.documents=(LabRect){x-inset,top+l.panel.height+(compact?18:28),l.panel.width,docs};
+    l.contentHeight=fmax(h,l.documents.y+docs+16);
+    return l;
 }

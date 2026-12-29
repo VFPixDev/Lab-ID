@@ -4,18 +4,13 @@
 #import <CommonCrypto/CommonCrypto.h>
 static void Main(void(^block)(void)){dispatch_async(dispatch_get_main_queue(),block);}
 typedef void (^HTTPReply)(NSData *,NSHTTPURLResponse *,NSError *);
-@interface LabFetch : NSObject <NSURLSessionDataDelegate>
-@property(nonatomic,strong) NSURLSession *session;
+@interface LabFetch : NSObject
 @property(nonatomic,strong) NSMutableData *data;
 @property(nonatomic,strong) NSHTTPURLResponse *response;
 @property(nonatomic,copy) HTTPReply done;
+@property(nonatomic) BOOL failed;
 @end
 @implementation LabFetch
-+ (void)request:(NSURLRequest *)request reply:(HTTPReply)reply{LabFetch *f=[LabFetch new];f.done=reply;f.data=[NSMutableData data];NSURLSessionConfiguration *c=NSURLSessionConfiguration.ephemeralSessionConfiguration;c.timeoutIntervalForRequest=25;c.timeoutIntervalForResource=30;f.session=[NSURLSession sessionWithConfiguration:c delegate:f delegateQueue:NSOperationQueue.mainQueue];[[f.session dataTaskWithRequest:request]resume];}
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler{self.response=(NSHTTPURLResponse*)response;completionHandler(response.expectedContentLength>8*1024*1024?NSURLSessionResponseCancel:NSURLSessionResponseAllow);}
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data{if(self.data.length+data.length>8*1024*1024){[task cancel];return;}[self.data appendData:data];}
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completionHandler{completionHandler(nil);}
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error{HTTPReply done=self.done;self.done=nil;[session finishTasksAndInvalidate];self.session=nil;if(done)done(self.data,self.response,error);}
 @end
 static NSDictionary *Query(NSString *name){return @{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,(__bridge id)kSecAttrService:NSBundle.mainBundle.bundleIdentifier?:@"ru.pixdev.labid",(__bridge id)kSecAttrAccount:name};}
 static NSData *KeyRead(NSString *name,LAContext *context,OSStatus *result){NSMutableDictionary *q=[Query(name)mutableCopy];q[(__bridge id)kSecReturnData]=@YES;if(context)q[(__bridge id)kSecUseAuthenticationContext]=context;else {LAContext *silent=LAContext.new;silent.interactionNotAllowed=YES;q[(__bridge id)kSecUseAuthenticationContext]=silent;}CFTypeRef v=NULL;OSStatus s=SecItemCopyMatching((__bridge CFDictionaryRef)q,&v);if(result)*result=s;return s==errSecSuccess?CFBridgingRelease(v):nil;}
@@ -35,7 +30,8 @@ static NSMutableDictionary *Load(BOOL *missing){
  *missing=!file&&[error.domain isEqual:NSCocoaErrorDomain]&&error.code==NSFileReadNoSuchFileError;
  if(!file)return nil;
  NSData *key=KeyRead(@"record-key",nil,NULL);if(!key||key.length!=64||file.length<64||file.length>9*1024*1024)return nil;NSData *data=[file subdataWithRange:NSMakeRange(0,file.length-32)],*tag=[file subdataWithRange:NSMakeRange(file.length-32,32)];if(!Equal(MAC(data,key),tag))return nil;NSData *decoded=Crypt([data subdataWithRange:NSMakeRange(16,data.length-16)],key,data.bytes,kCCDecrypt);id v=decoded?[NSJSONSerialization JSONObjectWithData:decoded options:NSJSONReadingMutableContainers error:nil]:nil;return [v isKindOfClass:NSMutableDictionary.class]?v:nil;}
-@interface LabCore () <NSURLSessionTaskDelegate>
+@interface LabCore () <NSURLSessionDataDelegate>
+@property(nonatomic,strong) NSMutableDictionary<NSNumber *,LabFetch *> *fetches;
 @property(nonatomic,strong) NSURLSession *session;
 @property(nonatomic,strong) NSURLSessionWebSocketTask *socket;
 @property(nonatomic,strong) NSMutableDictionary *pending;
@@ -43,6 +39,7 @@ static NSMutableDictionary *Load(BOOL *missing){
 @property(nonatomic,strong) NSTimer *ping;
 @property(nonatomic) BOOL ready;
 @property(nonatomic) BOOL callbackBusy;
+@property(nonatomic) NSUInteger externalRevision;
 @property(nonatomic) BOOL biometricBusy;
 @property(nonatomic) int sequence;
 @property(nonatomic) NSTimeInterval writeIssued,unlockIssued;
@@ -60,7 +57,11 @@ static NSMutableDictionary *Load(BOOL *missing){
 @property(nonatomic) BOOL probesSuspended;
 @end
 @implementation LabCore
-- (instancetype)init{if((self=[super init])){BOOL missing=NO;self.record=Load(&missing);self.storeBlocked=!missing&&!self.record;self.events=[NSMutableArray array];self.pending=[NSMutableDictionary dictionary];if(!self.record){self.record=[@{@"deviceId":NSUUID.UUID.UUIDString.lowercaseString,@"correlation":NSUUID.UUID.UUIDString,@"storage":[NSMutableDictionary dictionary]}mutableCopy];if(!self.storeBlocked&&!Save(self.record))self.storeBlocked=YES;}if([self.record[@"photoExpires"]isKindOfClass:NSNumber.class])self.photoUntil=[NSDate dateWithTimeIntervalSince1970:[self.record[@"photoExpires"]doubleValue]];if([self.record[@"esiaState"]isKindOfClass:NSString.class]&&[self.record[@"esiaExpires"]isKindOfClass:NSNumber.class]){self.pendingState=self.record[@"esiaState"];self.pendingStateUntil=[NSDate dateWithTimeIntervalSince1970:[self.record[@"esiaExpires"]doubleValue]];}NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;config.timeoutIntervalForRequest=25;config.timeoutIntervalForResource=30;self.session=[NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:NSOperationQueue.mainQueue];}return self;}
+- (instancetype)init{if((self=[super init])){BOOL missing=NO;self.record=Load(&missing);self.storeBlocked=!missing&&!self.record;self.events=[NSMutableArray array];self.pending=[NSMutableDictionary dictionary];if(!self.record){self.record=[@{@"deviceId":NSUUID.UUID.UUIDString.lowercaseString,@"correlation":NSUUID.UUID.UUIDString,@"storage":[NSMutableDictionary dictionary]}mutableCopy];if(!self.storeBlocked&&!Save(self.record))self.storeBlocked=YES;}if([self.record[@"photoExpires"]isKindOfClass:NSNumber.class])self.photoUntil=[NSDate dateWithTimeIntervalSince1970:[self.record[@"photoExpires"]doubleValue]];if([self.record[@"esiaState"]isKindOfClass:NSString.class]&&[self.record[@"esiaExpires"]isKindOfClass:NSNumber.class]){self.pendingState=self.record[@"esiaState"];self.pendingStateUntil=[NSDate dateWithTimeIntervalSince1970:[self.record[@"esiaExpires"]doubleValue]];}NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;config.timeoutIntervalForRequest=25;config.timeoutIntervalForResource=30;
+ config.URLCache=nil;config.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
+ config.HTTPCookieStorage=nil;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;
+ self.fetches=[NSMutableDictionary dictionary];
+ self.session=[NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:NSOperationQueue.mainQueue];}return self;}
 - (BOOL)hasLogin{return [self.record[@"token"]isKindOfClass:NSString.class]&&[self.record[@"token"]length]>0;}
 - (void)log:(NSString *)event fields:(NSDictionary *)fields{NSDictionary *entry=@{@"time":[NSISO8601DateFormatter.new stringFromDate:NSDate.date],@"event":event,@"correlationId":self.record[@"correlation"]?:@"native",@"details":fields?:@{}};[self.events addObject:entry];if(self.events.count>1000)[self.events removeObjectAtIndex:0];}
 - (void)connect:(LabReply)reply{if(!self.session){reply(nil,@"max_disconnected");return;}if(self.storeBlocked){reply(nil,@"storage_failed");return;}if(self.ready){if(NSProcessInfo.processInfo.systemUptime-self.lastReceived>25){[self log:@"max.stale_socket" fields:@{}];[self close];}else{reply(@YES,nil);return;}}if(self.connectWaiters){[self.connectWaiters addObject:[reply copy]];return;}self.connectWaiters=[NSMutableArray arrayWithObject:[reply copy]];NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"wss://api.oneme.ru/websocket"]];[r setValue:@"https://web.max.ru" forHTTPHeaderField:@"Origin"];self.connectionGeneration++;self.socket=[self.session webSocketTaskWithRequest:r];self.socket.maximumMessageSize=8*1024*1024;[self.socket resume];[self receive:self.socket];
@@ -90,24 +91,67 @@ static NSMutableDictionary *Load(BOOL *missing){
  NSDictionary *authorization=LabLaunchAuthorization(items,start);
  if(!authorization){reply(nil,@"missing_id_authorization");return;}
  self.signedData=authorization[@"data"];[items removeObjectsAtIndexes:[items indexesOfObjectsPassingTest:^BOOL(NSURLQueryItem *q,NSUInteger i,BOOL *stop){return [@[@"WebAppPlatform",@"WebAppDeviceName",@"WebAppVersion"]containsObject:q.name];}]];[items addObjectsFromArray:@[[NSURLQueryItem queryItemWithName:@"WebAppPlatform" value:@"ios"],[NSURLQueryItem queryItemWithName:@"WebAppDeviceName" value:@"Lab ID"],[NSURLQueryItem queryItemWithName:@"WebAppVersion" value:@"26.8.8"]]];params.queryItems=items;url.percentEncodedFragment=params.percentEncodedQuery;self.lastLaunch=url.URL;NSString *business=authorization[@"error"];[self log:@"id.launch" fields:@{@"status":business?@"failed":@"success"}];reply(url.URL,business);}];}];}
+// Reuse the ephemeral connection pool across the serial status, authorization
+// and QR requests. Per-task buffers never share response data or cookies.
+- (void)fetch:(NSURLRequest *)request reply:(HTTPReply)reply {
+ if(!self.session||self.fetches.count>=16){
+  reply(nil,nil,[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorResourceUnavailable userInfo:nil]);return;
+ }
+ LabFetch *fetch=LabFetch.new;fetch.data=NSMutableData.data;fetch.done=reply;
+ NSURLSessionDataTask *task=[self.session dataTaskWithRequest:request];
+ self.fetches[@(task.taskIdentifier)]=fetch;[task resume];
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+ LabFetch *fetch=self.fetches[@(task.taskIdentifier)];
+ if(!fetch||![response isKindOfClass:NSHTTPURLResponse.class]||response.expectedContentLength>8*1024*1024){
+  fetch.failed=YES;completionHandler(NSURLSessionResponseCancel);return;
+ }
+ fetch.response=(NSHTTPURLResponse *)response;completionHandler(NSURLSessionResponseAllow);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+ LabFetch *fetch=self.fetches[@(task.taskIdentifier)];
+ if(!fetch||fetch.failed||data.length>8*1024*1024-fetch.data.length){fetch.failed=YES;[task cancel];return;}
+ [fetch.data appendData:data];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+ NSNumber *key=@(task.taskIdentifier);LabFetch *fetch=self.fetches[key];
+ if(!fetch)return; // WebSocket completion is handled by receive:.
+ [self.fetches removeObjectForKey:key];
+ if((fetch.failed||!fetch.response)&&!error)error=[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil];
+ fetch.done(fetch.data,fetch.response,error);
+}
 - (BOOL)allowedAPI:(NSURL *)url{return LabAllowedAPI(url.absoluteString);}
-- (void)api:(NSURL *)url method:(NSString *)method body:(NSString *)body reply:(LabReply)reply{if(![self hasLogin]||!self.signedData){reply(nil,@"login_required");return;}if(![self allowedAPI:url]||![@[@"GET",@"POST",@"DELETE"]containsObject:method]||body.length>1024*1024){reply(nil,@"upstream_address_denied");return;}NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:url];r.HTTPMethod=method;if(body.length)r.HTTPBody=[body dataUsingEncoding:NSUTF8StringEncoding];[r setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];[r setValue:[@"#WebAppData="stringByAppendingString:self.signedData] forHTTPHeaderField:@"Authorization"];[r setValue:@"https://digital-id.max.ru" forHTTPHeaderField:@"Origin"];[r setValue:@"https://digital-id.max.ru/" forHTTPHeaderField:@"Referer"];[r setValue:self.record[@"userAgent"]?:@"Lab ID" forHTTPHeaderField:@"User-Agent"];NSSet *operations=[NSSet setWithArray:@[@"digital-id-verify-photo",@"verify-photo",@"security-status",@"config",@"authorization",@"generate-qr",@"user-qr",@"create-token",@"create-esia-link",@"delete-profile",@"get-profile"]];NSString *operation=[operations containsObject:url.lastPathComponent]?url.lastPathComponent:@"other";NSString *bound=self.record[@"token"];NSDate *began=NSDate.date;[self log:@"id.request" fields:@{@"method":method,@"operation":operation}];[LabFetch request:r reply:^(NSData *data,NSHTTPURLResponse *response,NSError *error){Main(^{if(!self.session||![self.record[@"token"]isEqual:bound]){reply(nil,@"login_required");return;}if(error||data.length>8*1024*1024){[self log:@"id.response" fields:@{@"method":method,@"operation":operation,@"status":@"failed",@"networkCode":@(error.code),@"elapsedMs":@((NSUInteger)(MAX(0,-began.timeIntervalSinceNow)*1000))}];reply(nil,@"network_failed");return;}NSHTTPURLResponse *http=(NSHTTPURLResponse*)response;[self log:@"id.response" fields:@{@"method":method,@"operation":operation,@"httpStatus":@(http.statusCode),@"elapsedMs":@((NSUInteger)(-began.timeIntervalSinceNow*1000))}];id json=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];id status=[json isKindOfClass:NSDictionary.class]?json[@"status"]:nil;NSSet *statuses=[NSSet setWithArray:@[@"success",@"failed",@"lite_valid",@"full_valid",@"valid",@"not_found",@"invalid"]];if([status isKindOfClass:NSString.class]&&[statuses containsObject:status])[self log:@"id.result" fields:@{@"operation":operation,@"status":status}];if([url.path hasSuffix:@"/create-esia-link"]&&http.statusCode==200&&[json isKindOfClass:NSDictionary.class]&&[json[@"status"]isEqual:@"success"]){id state=[json[@"data"]isKindOfClass:NSDictionary.class]?json[@"data"][@"state"]:nil;if([state isKindOfClass:NSString.class]&&[state length]>0&&[state length]<=2048){NSDate *until=[NSDate dateWithTimeIntervalSinceNow:1200];
+- (void)api:(NSURL *)url method:(NSString *)method body:(NSString *)body reply:(LabReply)reply{if(![self hasLogin]||!self.signedData){reply(nil,@"login_required");return;}if(![self allowedAPI:url]||![@[@"GET",@"POST",@"DELETE"]containsObject:method]||body.length>1024*1024){reply(nil,@"upstream_address_denied");return;}NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:url];r.HTTPMethod=method;if(body.length)r.HTTPBody=[body dataUsingEncoding:NSUTF8StringEncoding];[r setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];[r setValue:[@"#WebAppData="stringByAppendingString:self.signedData] forHTTPHeaderField:@"Authorization"];[r setValue:@"https://digital-id.max.ru" forHTTPHeaderField:@"Origin"];[r setValue:@"https://digital-id.max.ru/" forHTTPHeaderField:@"Referer"];[r setValue:self.record[@"userAgent"]?:@"Lab ID" forHTTPHeaderField:@"User-Agent"];NSSet *operations=[NSSet setWithArray:@[@"digital-id-verify-photo",@"verify-photo",@"security-status",@"config",@"authorization",@"generate-qr",@"user-qr",@"create-token",@"create-esia-link",@"delete-profile",@"get-profile"]];NSString *operation=[operations containsObject:url.lastPathComponent]?url.lastPathComponent:@"other";NSString *bound=self.record[@"token"];
+ BOOL createsLink=[url.path hasSuffix:@"/create-esia-link"];
+ if(createsLink&&self.callbackBusy){reply(nil,@"operation_busy");return;}
+ NSUInteger revision=createsLink?++self.externalRevision:0;
+ NSTimeInterval began=LabElapsedNow();[self log:@"id.request" fields:@{@"method":method,@"operation":operation}];[self fetch:r reply:^(NSData *data,NSHTTPURLResponse *response,NSError *error){Main(^{if(!self.session||![self.record[@"token"]isEqual:bound]){reply(nil,@"login_required");return;}if(error||data.length>8*1024*1024){[self log:@"id.response" fields:@{@"method":method,@"operation":operation,@"status":@"failed",@"networkCode":@(error.code),@"elapsedMs":@((NSUInteger)(MAX(0,LabElapsedNow()-began)*1000))}];reply(nil,@"network_failed");return;}NSHTTPURLResponse *http=(NSHTTPURLResponse*)response;[self log:@"id.response" fields:@{@"method":method,@"operation":operation,@"httpStatus":@(http.statusCode),@"elapsedMs":@((NSUInteger)((LabElapsedNow()-began)*1000))}];id json=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];id status=[json isKindOfClass:NSDictionary.class]?json[@"status"]:nil;NSSet *statuses=[NSSet setWithArray:@[@"success",@"failed",@"lite_valid",@"full_valid",@"valid",@"not_found",@"invalid"]];if([status isKindOfClass:NSString.class]&&[statuses containsObject:status])[self log:@"id.result" fields:@{@"operation":operation,@"status":status}];// A late link response must not reopen an explicitly cancelled operation,
+ // overwrite a newer state or replace an in-progress callback.
+ if(createsLink&&(revision!=self.externalRevision||self.callbackBusy)){reply(nil,@"operation_busy");return;}
+ if(createsLink&&http.statusCode==200&&[json isKindOfClass:NSDictionary.class]&&[json[@"status"]isEqual:@"success"]){id state=[json[@"data"]isKindOfClass:NSDictionary.class]?json[@"data"][@"state"]:nil;if([state isKindOfClass:NSString.class]&&[state length]>0&&[state length]<=2048){NSDate *until=[NSDate dateWithTimeIntervalSinceNow:1200];
  NSMutableDictionary *next=[self.record mutableCopy];next[@"esiaState"]=state;next[@"esiaExpires"]=@(until.timeIntervalSince1970);
  if(!Save(next)){reply(nil,@"storage_failed");return;}
  self.record=next;self.pendingState=state;self.pendingStateUntil=until;}}reply(@{@"status":@(http.statusCode),@"body":[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding]?:@"{}"},nil);});}];}
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completionHandler{completionHandler(nil);}
-- (void)callback:(NSURL *)url reply:(LabReply)reply{[self log:@"native.return_shape" fields:LabLinkShape(url)];BOOL strict=self.pendingState!=nil;if(!LabCallback(url,strict)){if(!strict&&LabAppLink(url)){[self appLink:LabAppLink(url) reply:reply];return;}reply(nil,@"invalid_callback");return;}if(self.callbackBusy){reply(nil,@"operation_busy");return;}if(![self hasLogin]){reply(nil,@"login_required");return;}NSURLComponents *u=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];if(strict){NSString *state=nil;for(NSURLQueryItem *q in u.queryItems)if([q.name isEqual:@"state"])state=q.value;if([self.pendingStateUntil timeIntervalSinceNow]<=0||![state isEqual:self.pendingState]){reply(nil,@"callback_state_mismatch");return;}}else if([self.photoUntil timeIntervalSinceNow]<=0){reply(nil,@"native_photo_not_started");return;}[self log:@"native.callback_validated" fields:@{@"kind":strict?@"documents":@"photo",@"urlLength":@(url.absoluteString.length)}];self.callbackBusy=YES;[self connect:^(id v,NSString *e){if(e){self.callbackBusy=NO;reply(nil,e);return;}NSMutableDictionary *next=[self.record mutableCopy];[next removeObjectsForKeys:@[@"photoExpires",@"esiaState",@"esiaExpires"]];if(!Save(next)){self.callbackBusy=NO;reply(nil,@"storage_failed");return;}self.record=next;self.photoUntil=nil;self.pendingState=nil;[self request:105 payload:@{@"url":url.absoluteString} reply:^(id value,NSString *error){self.callbackBusy=NO;if(error){reply(nil,error);return;}NSDictionary *launch=LabCallbackLaunch(value);if(!launch){reply(nil,@"missing_callback_launch");return;}[self launch:launch[@"startParam"] reply:reply];}];}];}
+- (void)callback:(NSURL *)url reply:(LabReply)reply{[self log:@"native.return_shape" fields:LabLinkShape(url)];BOOL strict=self.pendingState!=nil;if(!LabCallback(url,strict)){if(!strict&&LabAppLink(url)){[self appLink:LabAppLink(url) reply:reply];return;}reply(nil,@"invalid_callback");return;}if(self.callbackBusy){reply(nil,@"operation_busy");return;}if(![self hasLogin]){reply(nil,@"login_required");return;}NSURLComponents *u=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];if(strict){NSString *state=nil;for(NSURLQueryItem *q in u.queryItems)if([q.name isEqual:@"state"])state=q.value;if([self.pendingStateUntil timeIntervalSinceNow]<=0||![state isEqual:self.pendingState]){reply(nil,@"callback_state_mismatch");return;}}else if([self.photoUntil timeIntervalSinceNow]<=0){reply(nil,@"native_photo_not_started");return;}[self log:@"native.callback_validated" fields:@{@"kind":strict?@"documents":@"photo",@"urlLength":@(url.absoluteString.length)}];self.callbackBusy=YES;self.externalRevision++;
+ [self connect:^(id v,NSString *e){
+ if(e){self.callbackBusy=NO;reply(nil,e);return;}
+ NSDate *deadline=strict?self.pendingStateUntil:self.photoUntil;
+ if([deadline timeIntervalSinceNow]<=0){self.callbackBusy=NO;reply(nil,strict?@"callback_state_mismatch":@"native_photo_not_started");return;}
+ NSMutableDictionary *next=[self.record mutableCopy];[next removeObjectsForKeys:@[@"photoExpires",@"esiaState",@"esiaExpires"]];if(!Save(next)){self.callbackBusy=NO;reply(nil,@"storage_failed");return;}self.record=next;self.photoUntil=nil;self.pendingState=nil;self.pendingStateUntil=nil;[self request:105 payload:@{@"url":url.absoluteString} reply:^(id value,NSString *error){self.callbackBusy=NO;if(error){reply(nil,error);return;}NSDictionary *launch=LabCallbackLaunch(value);if(!launch){reply(nil,@"missing_callback_launch");return;}[self launch:launch[@"startParam"] reply:reply];}];}];}
 - (void)appLink:(NSDictionary *)link reply:(LabReply)reply {
  if(self.callbackBusy){reply(nil,@"operation_busy");return;}
  if(![self hasLogin]||[self.photoUntil timeIntervalSinceNow]<=0){reply(nil,@"native_photo_not_started");return;}
- self.callbackBusy=YES;
+ self.callbackBusy=YES;self.externalRevision++;
  [self connect:^(id v,NSString *error){
   if(error){self.callbackBusy=NO;reply(nil,error);return;}
+  if([self.photoUntil timeIntervalSinceNow]<=0){self.callbackBusy=NO;reply(nil,@"native_photo_not_started");return;}
   [self request:89 payload:@{@"link":link[@"link"]} reply:^(id value,NSString *failure){
    id user=[value isKindOfClass:NSDictionary.class]&&[value[@"user"]isKindOfClass:NSDictionary.class]?value[@"user"]:nil;
    id contact=[user[@"contact"]isKindOfClass:NSDictionary.class]?user[@"contact"]:nil;
    id identifier=contact[@"id"];
-   if(failure||![identifier isKindOfClass:NSNumber.class]||[identifier longLongValue]!=8250447){self.callbackBusy=NO;reply(nil,failure?:@"unexpected_id_destination");return;}
+   if([self.photoUntil timeIntervalSinceNow]<=0){self.callbackBusy=NO;reply(nil,@"native_photo_not_started");return;}
+   if(failure||![identifier isKindOfClass:NSNumber.class]||![identifier isEqual:@8250447]){self.callbackBusy=NO;reply(nil,failure?:@"unexpected_id_destination");return;}
    NSMutableDictionary *next=[self.record mutableCopy];[next removeObjectForKey:@"photoExpires"];
    if(!Save(next)){self.callbackBusy=NO;reply(nil,@"storage_failed");return;}
    self.record=next;self.photoUntil=nil;self.callbackBusy=NO;
@@ -226,7 +270,7 @@ static NSMutableDictionary *Load(BOOL *missing){
  [self log:@"native.biometry_write" fields:@{@"status":token.length?@"updated":@"removed"}];
  reply(@{@"status":token.length?@"updated":@"removed"},nil);
 }
-- (BOOL)cancelExternal{if(self.storeBlocked||self.callbackBusy)return NO;NSMutableDictionary *next=[self.record mutableCopy];[next removeObjectsForKeys:@[@"photoExpires",@"esiaState",@"esiaExpires"]];if(!Save(next))return NO;self.record=next;self.photoUntil=nil;self.pendingState=nil;[self log:@"native.external_cancelled" fields:@{}];return YES;}
+- (BOOL)cancelExternal{if(self.storeBlocked||self.callbackBusy)return NO;NSMutableDictionary *next=[self.record mutableCopy];[next removeObjectsForKeys:@[@"photoExpires",@"esiaState",@"esiaExpires"]];if(!Save(next))return NO;self.record=next;self.photoUntil=nil;self.pendingState=nil;self.pendingStateUntil=nil;self.externalRevision++;[self log:@"native.external_cancelled" fields:@{}];return YES;}
 - (BOOL)beginPhoto{if(self.callbackBusy||![self hasLogin])return NO;NSDate *expires=[NSDate dateWithTimeIntervalSinceNow:1200];NSMutableDictionary *next=[self.record mutableCopy];next[@"photoExpires"]=@(expires.timeIntervalSince1970);if(!Save(next))return NO;self.record=next;self.photoUntil=expires;[self log:@"native.photo_started" fields:@{}];return YES;}
 - (NSDictionary *)savedPreferences{return [self.record[@"preferences"]isKindOfClass:NSDictionary.class]?self.record[@"preferences"]:@{};}
 - (NSDictionary *)preferences{
@@ -236,5 +280,5 @@ static NSMutableDictionary *Load(BOOL *missing){
 }
 - (BOOL)savePreferences:(NSDictionary *)values{if(self.storeBlocked)return NO;NSMutableDictionary *next=[self.record mutableCopy];NSMutableDictionary *prefs=[self.savedPreferences mutableCopy];[prefs addEntriesFromDictionary:values];next[@"preferences"]=prefs;if(!Save(next))return NO;self.record=next;return YES;}
 - (BOOL)saveAutoReplyState:(NSDictionary *)state{if(self.storeBlocked||![self hasLogin])return NO;NSMutableDictionary *next=[self.record mutableCopy];next[@"autoReply"]=state;if(!Save(next))return NO;self.record=next;return YES;}
-- (BOOL)logout{if(self.storeBlocked||self.callbackBusy||self.biometricBusy)return NO;NSMutableDictionary *next=[self.record mutableCopy];[next removeObjectsForKeys:@[@"token",@"photoExpires",@"esiaState",@"esiaExpires",@"autoReply"]];next[@"storage"]=[NSMutableDictionary dictionary];next[@"bioAllowed"]=@NO;next[@"bioToken"]=@NO;if(!Save(next))return NO;[self setTransportActive:NO];[self close];[self setTransportActive:YES];self.signedData=nil;self.lastLaunch=nil;self.photoUntil=nil;self.pendingState=nil;self.pendingStateUntil=nil;if(!KeyDelete([self biometryKey]))[self log:@"native.keychain_cleanup_failed" fields:@{}];self.record=next;return YES;}
+- (BOOL)logout{if(self.storeBlocked||self.callbackBusy||self.biometricBusy)return NO;NSMutableDictionary *next=[self.record mutableCopy];[next removeObjectsForKeys:@[@"token",@"photoExpires",@"esiaState",@"esiaExpires",@"autoReply"]];next[@"storage"]=[NSMutableDictionary dictionary];next[@"bioAllowed"]=@NO;next[@"bioToken"]=@NO;if(!Save(next))return NO;self.externalRevision++;[self setTransportActive:NO];[self close];[self setTransportActive:YES];self.signedData=nil;self.lastLaunch=nil;self.photoUntil=nil;self.pendingState=nil;self.pendingStateUntil=nil;if(!KeyDelete([self biometryKey]))[self log:@"native.keychain_cleanup_failed" fields:@{}];self.record=next;return YES;}
 @end

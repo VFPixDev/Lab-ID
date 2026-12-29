@@ -7,11 +7,8 @@
 - (void)refresh;
 @end
 
-@interface LabShellController : UITabBarController <UITabBarControllerDelegate>
-@property(nonatomic,strong) NSArray<UIColor *> *idBottomColors;
-@property(nonatomic,copy) void(^reselectID)(void);
+@interface LabShellController : UITabBarController
 - (void)refreshTabs;
-- (void)applyPageBottomColors:(NSArray<UIColor *> *)colors;
 @end
 
 // Samples only a one-point edge strip in memory. No document screenshots are

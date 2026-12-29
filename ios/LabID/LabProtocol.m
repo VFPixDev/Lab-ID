@@ -89,6 +89,9 @@ NSString *LabBusinessError(NSString *value){if(![value isKindOfClass:NSString.cl
  }
  return nil;
 }
+static BOOL HexDigit(unichar c){
+ return (c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F');
+}
 NSDictionary *LabLaunchAuthorization(NSArray *items,NSString *start){
  // Keep the signed bytes unchanged. Inspect fields only to identify refusal.
  NSString *raw=nil,*business=LabBusinessError(start);
@@ -99,7 +102,16 @@ NSDictionary *LabLaunchAuthorization(NSArray *items,NSString *start){
  }
  if(!raw.length||raw.length>8*1024*1024||[raw rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound)return nil;
  NSUInteger count=0;
- for(NSUInteger i=0;i<raw.length;i++)if([raw characterAtIndex:i]=='&'&&++count>128)return nil;
+ // Foundation implementations differ on malformed percent escapes; validate
+ // the encoded input before decoding selected fields.
+ for(NSUInteger i=0;i<raw.length;i++){
+  unichar c=[raw characterAtIndex:i];
+  if(c=='&'&&++count>128)return nil;
+  if(c=='%'){
+   if(i+2>=raw.length||!HexDigit([raw characterAtIndex:i+1])||!HexDigit([raw characterAtIndex:i+2]))return nil;
+   i+=2;
+  }
+ }
  BOOL seen=NO;
  for(NSString *field in [raw componentsSeparatedByString:@"&"]){
   NSRange sep=[field rangeOfString:@"="];

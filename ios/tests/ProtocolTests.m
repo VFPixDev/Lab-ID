@@ -16,7 +16,7 @@ int main(int argc,char **argv){@autoreleasepool{
  NSURLQueryItem *ordinary=[NSURLQueryItem queryItemWithName:@"WebAppData" value:@"hash=synthetic"];
  if(![[LabLaunchAuthorization(@[ordinary],@"ERROR_ACCESS_DENIED")objectForKey:@"error"]isEqual:@"ERROR_ACCESS_DENIED"])do {fprintf(stderr,"policy regression at %d\n",__LINE__);return 1;} while(0);
  if(!LabLaunchAuthorization(@[ordinary],nil)||LabLaunchAuthorization(@[item,item],nil)||LabLaunchAuthorization(@[],nil))do {fprintf(stderr,"policy regression at %d\n",__LINE__);return 1;} while(0);
- for(NSString *bad in @[@"",@"hash=synthetic\ninvalid",@"start_param=a&start_param=b",@"hash=%ZZ",@"status"]){
+ for(NSString *bad in @[@"",@"hash=synthetic\ninvalid",@"start_param=a&start_param=b",@"hash=%ZZ",@"hash=%",@"hash=%8",@"hash=%%22",@"status"]){
   if(LabLaunchAuthorization(@[[NSURLQueryItem queryItemWithName:@"WebAppData" value:bad]],nil))do {fprintf(stderr,"policy regression at %d\n",__LINE__);return 1;} while(0);
  }
  NSString *unknownError=[[@"{\"guError\":\"new-server-condition\"}" dataUsingEncoding:NSUTF8StringEncoding]base64EncodedStringWithOptions:0];
