@@ -58,6 +58,7 @@ int main(void){@autoreleasepool{
  NSDictionary *info=LabPhoneCodeInfo(@{@"token":@"synthetic",@"codeLength":@5,@"altActionDuration":@45001});
  CHECK([[info objectForKey:@"codeLength"]isEqual:@5]);CHECK([[info objectForKey:@"retryAfter"]isEqual:@46]);
  CHECK([[LabPhoneCodeInfo(@{@"token":@"x"})objectForKey:@"retryAfter"]isEqual:@60]);
+ CHECK([[LabPhoneCodeInfo(@{@"token":@"x",@"error":NSNull.null,@"codeLength":NSNull.null})objectForKey:@"codeLength"]isEqual:@6]);
  CHECK([[LabPhoneCodeInfo(@{@"token":@"x",@"altActionDuration":@0})objectForKey:@"retryAfter"]isEqual:@1]);
  CHECK([[LabPhoneCodeInfo(@{@"token":@"x",@"altActionDuration":@700000})objectForKey:@"retryAfter"]isEqual:@600]);
  for(id invalid in @[@{},NSNull.null,@{@"token":@"x",@"error":@"failed"},@{@"token":@"x",@"codeLength":@(YES)},@{@"token":@"x",@"codeLength":@4.1},@{@"token":@"x",@"callOutParams":@{}},@{@"token":@""}])

@@ -51,7 +51,9 @@ NSString *LabCaptchaToken(id message) {
 }
 
 NSDictionary *LabPhoneCodeInfo(id response) {
-    if(![response isKindOfClass:NSDictionary.class]||[response objectForKey:@"error"])return nil;
+    if(![response isKindOfClass:NSDictionary.class])return nil;
+    id error=[response objectForKey:@"error"];
+    if(error&&error!=NSNull.null)return nil;
     id token=[response objectForKey:@"token"], call=[response objectForKey:@"callOutParams"];
     if(!Credential(token,8192)||(call&&call!=NSNull.null))return nil;
     id length=[response objectForKey:@"codeLength"], ms=[response objectForKey:@"altActionDuration"];
