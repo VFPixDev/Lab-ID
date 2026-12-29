@@ -1,0 +1,11 @@
+version: 1
+product: LabID
+bundleID: ru.pixdev.labid
+infoPath: LabID/Info.plist
+resources:
+  - LabID/PrivacyInfo.xcprivacy
+  - Resources/AppIcon60@2x.png
+  - Resources/AppIcon60@3x.png
+  - Resources/Brand.png
+  - Resources/native-bridge.js
+  - Resources/native-storage.js
