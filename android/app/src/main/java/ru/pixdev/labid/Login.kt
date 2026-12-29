@@ -129,7 +129,7 @@ internal class Login(
         body().apply {
             space(20)
             addView(line().apply {
-                addView(icon(R.drawable.logo).apply { clearColorFilter() }, dp(30), dp(30))
+                addView(brandMark(), dp(26), dp(30))
                 addView(text(" Lab ID", 24, medium = true))
             })
             space(36)

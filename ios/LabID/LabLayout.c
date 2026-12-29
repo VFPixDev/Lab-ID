@@ -1,6 +1,15 @@
 #include "LabLayout.h"
 #include <math.h>
 
+void LabAlignCard(LabIDLayout *layout,double width,double margin){
+    if(!isfinite(margin)||margin<=0||!isfinite(width))return;
+    double padding=layout->qr.x-margin;
+    // Keep compact cards and centred tablet cards within their padding bounds.
+    if(padding<10||padding>22)return;
+    layout->panel.x=layout->documents.x=margin;
+    layout->panel.width=layout->documents.width=width-2*margin;
+}
+
 LabIDLayout LabIDLayoutMake(double width,double height,double documentHeight,
                            double minimumHeaderHeight,double footerHeight){
     double w=isfinite(width)?fmax(0,width):0,h=isfinite(height)?fmax(0,height):0;

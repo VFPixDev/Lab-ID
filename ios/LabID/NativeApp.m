@@ -1039,12 +1039,18 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  UIButtonConfiguration *brand=[UIButtonConfiguration plainButtonConfiguration];
  brand.title=@"Lab ID";
  brand.baseForegroundColor=UIColor.labelColor;
- brand.imagePadding=6;
- brand.contentInsets=NSDirectionalEdgeInsetsMake(0,0,0,0);
- UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(24,24)];
+ brand.contentInsets=NSDirectionalEdgeInsetsZero;
+ brand.imagePadding=8;
+ // The foreground of icon.svg on an 8-unit grid, without the launch tile.
+ // Both strokes are 8 units thick and end at x=27.
+ CGSize size=CGSizeMake(19,22);
+ UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:size];
  brand.image=[[renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx){
-    [Mint() setFill];UIRectFill(CGRectMake(1,1,6,22));UIRectFill(CGRectMake(1,17,20,6));
-    [UIColor.whiteColor setFill];UIRectFill(CGRectMake(12,1,11,6));UIRectFill(CGRectMake(17,1,6,13));
+    CGContextScaleCTM(ctx.CGContext,size.width/27,size.height/31);
+    [[UIColor colorWithRed:185/255.0 green:245/255.0 blue:207/255.0 alpha:1] setFill];
+    UIRectFill(CGRectMake(0,0,8,31));UIRectFill(CGRectMake(0,23,27,8));
+    [[UIColor colorWithRed:243/255.0 green:245/255.0 blue:243/255.0 alpha:1] setFill];
+    UIRectFill(CGRectMake(14,0,13,8));UIRectFill(CGRectMake(19,0,8,17));
  }] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
  UIButton *logo=[UIButton buttonWithConfiguration:brand primaryAction:[UIAction actionWithHandler:^(UIAction *action){
     NativeController *c=owner;

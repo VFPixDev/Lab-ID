@@ -126,7 +126,10 @@ static UIImage *QR(NSString *value){
 - (void)textSizeChanged:(NSNotification *)notification{[self.view setNeedsLayout];}
 - (void)viewDidLayoutSubviews{
  [super viewDidLayoutSubviews];CGRect safe=self.view.safeAreaLayoutGuide.layoutFrame;self.scroll.frame=safe;CGFloat width=safe.size.width,height=safe.size.height;if(width<=0||height<=0)return;
+ // The navigation controller owns the system margins, including wider iPhones.
+ CGFloat margin=self.parentViewController.view.layoutMargins.left;
  LabIDLayout probe=LabIDLayoutMake(width,height,84,64,20);
+ LabAlignCard(&probe,width,margin);
  CGFloat column=MAX(1,probe.documents.width/4),caption=16;
  for(LabDocumentShortcut *b in self.shortcuts){
   caption=MAX(caption,[b.caption sizeThatFits:CGSizeMake(column,CGFLOAT_MAX)].height);
@@ -137,6 +140,7 @@ static UIImage *QR(NSString *value){
  CGFloat subtitleHeight=ceil([self.subtitle sizeThatFits:CGSizeMake(nameWidth,CGFLOAT_MAX)].height);
  CGFloat footerHeight=ceil([self.refreshLabel sizeThatFits:CGSizeMake(probe.footer.width,CGFLOAT_MAX)].height);
  LabIDLayout layout=LabIDLayoutMake(width,height,docsHeight,nameHeight+subtitleHeight,footerHeight);
+ LabAlignCard(&layout,width,margin);
  BOOL dashboard=!self.identity.hidden||!self.card.hidden||!self.documents.hidden;
  self.panel.hidden=!dashboard;
  self.panel.frame=Frame(layout.panel);

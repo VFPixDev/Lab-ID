@@ -64,6 +64,9 @@ internal class Screens(private val host: Activity) {
         content.addView(view, MATCH, MATCH)
     }
 
+    private val pageWidth get() = if (host.resources.configuration.screenWidthDp > 520) dp(520) else MATCH
+    private val pageInset get() = dp(16)
+
     fun body(centerVertically: Boolean = false): LinearLayout {
         val scroll = ScrollView(host).apply { isFillViewport = true }
         val outer = column().apply {
@@ -71,10 +74,9 @@ internal class Screens(private val host: Activity) {
         }
         scroll.addView(outer)
         show(scroll)
-        val width = if (host.resources.configuration.screenWidthDp > 520) dp(520) else MATCH
         return column().apply {
-            setPadding(dp(16), dp(22), dp(16), dp(22))
-            outer.addView(this, width, WRAP)
+            setPadding(pageInset, dp(22), pageInset, dp(22))
+            outer.addView(this, pageWidth, WRAP)
         }
     }
 
@@ -187,13 +189,18 @@ internal class Screens(private val host: Activity) {
         }, MATCH, WRAP)
     }
 
+    fun brandMark() = icon(R.drawable.logo).apply {
+        clearColorFilter()
+        scaleType = ImageView.ScaleType.FIT_START
+    }
+
     fun nav(settings: Boolean = false, select: ((Boolean) -> Unit)? = null) {
         toolbar?.let(stack::removeView)
         toolbar = null
         if (select == null) return
         val bar = line().apply {
-            setPadding(dp(20), dp(8), dp(10), 0)
-            addView(icon(R.drawable.logo).apply { clearColorFilter() }, dp(28), dp(28))
+            setPadding(pageInset, dp(8), dp(10), 0)
+            addView(brandMark(), dp(23), dp(26))
             addView(text("  Lab ID", 22, medium = true), LinearLayout.LayoutParams(0, WRAP, 1f))
             addView(icon(if (settings) R.drawable.ic_next else R.drawable.ic_settings, Color.WHITE).apply {
                 contentDescription = if (settings) "Вернуться к ID" else "Настройки"
@@ -205,7 +212,9 @@ internal class Screens(private val host: Activity) {
                 setOnClickListener { select(!settings) }
             }, dp(48), dp(48))
         }
-        stack.addView(bar, 0, LinearLayout.LayoutParams(MATCH, WRAP))
+        stack.addView(bar, 0, LinearLayout.LayoutParams(pageWidth, WRAP).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
         toolbar = bar
     }
 

@@ -7,6 +7,23 @@ static int assertions=0;
 static int closeTo(double a,double b){return fabs(a-b)<0.001;}
 int main(int argc,char **argv){
  if(argc>1){double w=atof(argv[1]),h=atof(argv[2]),d=argc>3?atof(argv[3]):84;LabIDLayout l=LabIDLayoutMake(w,h,d,1,20);printf("{\"width\":%.3f,\"height\":%.3f,\"photo\":[%.3f,%.3f,%.3f,%.3f],\"qr\":[%.3f,%.3f,%.3f,%.3f],\"documents\":[%.3f,%.3f,%.3f,%.3f],\"contentHeight\":%.3f}\n",w,h,l.photo.x,l.photo.y,l.photo.width,l.photo.height,l.qr.x,l.qr.y,l.qr.width,l.qr.height,l.documents.x,l.documents.y,l.documents.width,l.documents.height,l.contentHeight);return 0;}
+ // The same card edge must work with both regular and wide iPhone bar margins.
+ double phones[][2]={{375,16},{393,16},{402,16},{414,20},{430,20},{440,20}};
+ for(size_t i=0;i<sizeof(phones)/sizeof(phones[0]);i++){
+  double width=phones[i][0],margin=phones[i][1];
+  LabIDLayout screen=LabIDLayoutMake(width,740,84,64,20);
+  LabIDLayout before=screen;
+  LabAlignCard(&screen,width,margin);
+  CHECK(closeTo(screen.panel.x,margin));
+  CHECK(closeTo(screen.panel.x+screen.panel.width,width-margin));
+  CHECK(closeTo(screen.documents.x,screen.panel.x));
+  CHECK(closeTo(screen.documents.width,screen.panel.width));
+  CHECK(closeTo(screen.qr.x,before.qr.x)&&closeTo(screen.qr.width,before.qr.width));
+  CHECK(closeTo(screen.photo.x,before.photo.x));
+ }
+ LabIDLayout compact=LabIDLayoutMake(320,465,84,64,20),tablet=LabIDLayoutMake(768,906,84,64,20);
+ LabAlignCard(&compact,320,16);LabAlignCard(&tablet,768,20);
+ CHECK(closeTo(compact.panel.x,10));CHECK(closeTo(tablet.panel.x,176));
  double screens[][2]={{320,465},{375,564},{390,702},{393,710},{414,712},{428,801},{430,790},{768,906},{1024,645},{568,219}};
  for(unsigned i=0;i<sizeof(screens)/sizeof(screens[0]);i++)for(int large=0;large<2;large++){
   double w=screens[i][0],h=screens[i][1];LabIDLayout l=LabIDLayoutMake(w,h,large?208:84,1,large?60:20);

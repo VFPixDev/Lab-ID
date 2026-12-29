@@ -1,6 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="28dp" android:height="28dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#9CF6CA" android:pathData="M1 1h6v16h14v6H1z"/>
-    <path android:fillColor="#F3FFF9" android:pathData="M12 1h11v13h-6V7h-5z"/>
+    android:width="22.645dp" android:height="26dp"
+    android:viewportWidth="216" android:viewportHeight="248">
+    <!-- The foreground of lab.xml, translated to the bounds of the mark. -->
+    <group android:translateX="-148" android:translateY="-132">
+        <path android:fillColor="#B9F5CF" android:pathData="M148,132h64v184h152v64H148z"/>
+        <path android:fillColor="#F3F5F3" android:pathData="M260,132h104v136h-64v-72h-40z"/>
+    </group>
 </vector>

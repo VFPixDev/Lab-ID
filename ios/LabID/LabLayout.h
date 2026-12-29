@@ -8,4 +8,6 @@ typedef struct {
 } LabIDLayout;
 LabIDLayout LabIDLayoutMake(double width,double height,double documentHeight,
                            double minimumHeaderHeight,double footerHeight);
+// Keep the QR and photo fixed while aligning the outer edges to the navigation bar.
+void LabAlignCard(LabIDLayout *layout,double width,double margin);
 #endif
