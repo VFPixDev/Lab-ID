@@ -47,7 +47,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: cd android && ./gradlew --no-daemon assembleDebug
+      - name: Assemble debug APK and release temporary Gradle storage
+        working-directory: android
+        run: |
+          export GRADLE_USER_HOME
+          GRADLE_USER_HOME=$(mktemp -d "$RUNNER_TEMP/lab-gradle.XXXXXX")
+          trap 'rm -rf -- "$GRADLE_USER_HOME"' EXIT
+          ./gradlew --no-daemon assembleDebug
       - name: Boot empty Android emulator
         run: |
           sudo chown "$USER" /dev/kvm
@@ -60,6 +66,9 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lab --device pixel_6 --path "$ANDROID_AVD_HOME/lab.avd" --package "system-images;android-35;google_apis;x86_64"
           test -s "$ANDROID_AVD_HOME/lab.avd/config.ini"
+          # Only install Lab ID. The default 6 GiB user partition can exceed runner capacity.
+          sed -i '/^disk\.dataPartition\.size[[:space:]]*=/d' "$ANDROID_AVD_HOME/lab.avd/config.ini"
+          echo 'disk.dataPartition.size=3G' >> "$ANDROID_AVD_HOME/lab.avd/config.ini"
           if ! test -s "$ANDROID_AVD_HOME/lab.ini"; then
             printf 'avd.ini.encoding=UTF-8\npath=%s/lab.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/lab.ini"
           fi
