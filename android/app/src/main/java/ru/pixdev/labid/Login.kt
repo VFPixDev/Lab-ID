@@ -140,13 +140,13 @@ internal class Login(
             })
             addView(text(when (stage) {
                 Step.PHONE -> "Введите номер телефона, к которому привязан ваш аккаунт MAX."
-                Step.OTP -> "Введите код из сообщения MAX."
+                Step.OTP -> resources.getString(R.string.otp_hint, otpLength)
                 else -> "Для двухэтапной проверки введите пароль аккаунта MAX."
             }, 17, subtle))
             space(26)
             val submit = button(if (phone) "Получить код" else "Продолжить") {}
             val field = input(
-                if (phone) "+7 (000) 000-00-00" else if (password) "Пароль" else "Код из MAX",
+                if (phone) "+7 (000) 000-00-00" else if (password) "Пароль" else "Код подтверждения",
                 if (phone) InputType.TYPE_CLASS_PHONE else if (password)
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_NUMBER,
                 if (phone) 24 else if (password) 512 else otpLength

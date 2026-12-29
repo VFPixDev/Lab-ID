@@ -198,9 +198,9 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  }
  // The navigation bar already carries the Lab ID monogram.
  if(phone)self.authTop.constant=48;
- UILabel *heading=[self loginHeading:password?@"Пароль MAX":code?@"Код из MAX":@"Вход в MAX"];
+ UILabel *heading=[self loginHeading:password?@"Пароль MAX":code?@"Код подтверждения":@"Вход в MAX"];
  NSString *hint=phone?@"Введите номер телефона, к которому привязан ваш аккаунт MAX.":
-   code?[NSString stringWithFormat:@"Введите код подтверждения из %ld цифр.",(long)self.codeLength]:
+   code?[NSString stringWithFormat:@"Проверьте СМС и сообщения MAX. Введите %ld-значный код.",(long)self.codeLength]:
    @"Для этого аккаунта включена двухфакторная аутентификация. Введите пароль.";
  UILabel *description=[self label:hint size:17];description.textAlignment=NSTextAlignmentNatural;
  [self.form addArrangedSubview:description];[self.form setCustomSpacing:phone?34:24 afterView:description];
