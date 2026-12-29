@@ -1,7 +1,7 @@
 #import "LabCore.h"
 #import "LabLoginFlow.h"
 int main(int argc,char **argv){@autoreleasepool{
- if(argc!=2)return 2;NSData *bytes=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]];NSArray *vectors=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL];if(![vectors isKindOfClass:NSArray.class]||!vectors.count){fprintf(stderr,"missing protocol vectors\n");return 2;}int count=0;
+ if(argc!=2)return 2;NSData *bytes=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]];NSArray *vectors=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL];if(![vectors isKindOfClass:NSArray.class]||vectors.count!=37){fprintf(stderr,"expected 37 shared protocol vectors\n");return 2;}int count=0;
  for(NSDictionary *vector in vectors){NSData *wire=[[NSData alloc]initWithBase64EncodedString:[vector objectForKey:@"frame"] options:0];NSDictionary *parsed=LabParse(wire);id expected=[vector objectForKey:@"expected"];
   if(expected==NSNull.null){if(parsed){fprintf(stderr,"accepted invalid vector %d\n",count);return 1;}}
   else {if(!parsed||![parsed isEqual:expected]){fprintf(stderr,"decode mismatch vector %d: %s\n",count,LabJSON(parsed).UTF8String);return 1;}NSData *encoded=LabFrame([[parsed objectForKey:@"cmd"]intValue],[[parsed objectForKey:@"seq"]intValue],[[parsed objectForKey:@"opcode"]intValue],[parsed objectForKey:@"payload"]==NSNull.null?nil:[parsed objectForKey:@"payload"]);if(![LabParse(encoded)isEqual:expected]){fprintf(stderr,"roundtrip mismatch %d\n",count);return 1;}}

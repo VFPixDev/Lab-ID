@@ -12,6 +12,7 @@ if len(sys.argv) == 3:
     expected['CFBundleVersion'] = sys.argv[2]
 with zipfile.ZipFile(archive) as package:
     assert package.testzip() is None
+    assert package.read('Payload/LabID.app/LICENSE') == (root.parent / 'LICENSE').read_bytes()
     assert all((name == 'Payload/' or name.startswith('Payload/LabID.app/')) and '..' not in pathlib.PurePosixPath(name).parts for name in package.namelist())
     info = plistlib.loads(package.read('Payload/LabID.app/Info.plist'))
     assert info['CFBundleIdentifier'] == 'ru.pixdev.labid'
@@ -30,7 +31,7 @@ with zipfile.ZipFile(archive) as package:
     assert {'max'} == set(info['CFBundleURLTypes'][0]['CFBundleURLSchemes'])
     assert not any('embedded.mobileprovision' in name or '_CodeSignature' in name for name in package.namelist())
     binary = package.read('Payload/LabID.app/LabID')
-    assert b'id.pixdev.ru' not in binary
+    assert b'.pixdev.ru' not in binary
     assert b'/api/native/pair/export' not in binary
     magic, cpu, subtype, kind, count, command_size, flags, reserved = struct.unpack_from('<8I', binary)
     assert magic == 0xfeedfacf and cpu == 0x100000c and kind == 2

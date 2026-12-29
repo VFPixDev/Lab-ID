@@ -2,26 +2,21 @@
 AGENTS.md
 /START_HERE_CODEX.md
 CLAUDE.md
-/.agents/*
-!/.agents/plugins/
-/.agents/plugins/*
-!/.agents/plugins/marketplace.json
+/.agents/
 /.claude/
 /.codex/
 /.cursor/
 /.t3/
 /.antigravity/
-/addons/
-/.github/copilot-instructions.md
 /handoff/
-/MANIFEST.json
 
 # Credentials, provisioning and local identity data
 .env
 .env.*
-!.env.example
 *.pem
 *.p12
+*.pfx
+*.cer
 *.p8
 *.key
 *.mobileprovision
@@ -59,8 +54,6 @@ xcuserdata/
 .swiftpm/
 ios/xtool/
 ios/build-*/
-ios/.theos/
-ios/packages/
 .gradle/
 .kotlin/
 .cxx/

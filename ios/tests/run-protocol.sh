@@ -1,6 +1,4 @@
 #!/bin/sh
-# Run in the existing GNUstep test image if the registry is temporarily offline.
-# Input mount is read-only; all generated files belong to the disposable container.
 set -eu
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 check_dir=$(mktemp -d)

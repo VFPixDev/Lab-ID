@@ -4,7 +4,7 @@
 
 ## Сборка
 
-На macOS установите Xcode с iOS SDK и [xtool](https://github.com/xtool-org/xtool/releases/tag/1.25.1). На Linux требуется отдельно настроенный Darwin Swift SDK для xtool. Из корня проекта запустите
+На macOS установите Xcode с iOS SDK и [xtool](https://github.com/xtool-org/xtool/releases/tag/1.25.1). На Linux требуется отдельно настроенный Darwin Swift SDK для xtool. Скрипт копирует в приложение [лицензию](../LICENSE) из корня репозитория. Из этого же каталога запустите
 
 ```sh
 ios/build.sh
@@ -23,4 +23,4 @@ node --test ios/tests/*.test.mjs
 for suite in ios/tests/run-*.sh; do sh "$suite" || exit 1; done
 ```
 
-Старые документы RELEASE и NATIVE_VALIDATION относятся к указанным в них версиям. Инструкции для Theos и Docker устарели.
+Оба клиента проверяют одинаковые 37 примеров из [protocol-vectors.json](tests/protocol-vectors.json). В наборе есть корректные кадры и повреждённые сообщения, которые клиент должен отклонить.

@@ -13,6 +13,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/Payload"
 cp -R "$app" "$work/Payload/"
+cp ../LICENSE "$work/Payload/LabID.app/LICENSE"
 (cd "$work" && zip -q -r LabID-unsigned.ipa Payload)
 python3 verify-ipa.py "$work/LabID-unsigned.ipa" > "$work/validation.json"
 mv "$work/LabID-unsigned.ipa" "$work/validation.json" build/

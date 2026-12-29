@@ -22,7 +22,7 @@ Kotlin, Android Views и системный WebView. Один APK для Android
 
 ## Сборка
 
-Нужны JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0 и `ANDROID_HOME` или локальный `android/local.properties`. Для сборки используются Gradle 9.9.4 и Android Gradle Plugin 9.5.3 со встроенным Kotlin. Весь репозиторий нужен для общих скриптов WebView и тестовых векторов iOS.
+Нужны JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0 и `ANDROID_HOME` или локальный `android/local.properties`. Для сборки используются Gradle 9.9.4 и Android Gradle Plugin 9.5.3 со встроенным Kotlin. Клонируйте репозиторий целиком. Сборка включает корневой файл лицензии и общие скрипты WebView. Тесты обеих платформ читают один [набор из 37 примеров](../ios/tests/protocol-vectors.json).
 
 ```sh
 sdkmanager "platforms;android-37.0" "build-tools;36.0.0"

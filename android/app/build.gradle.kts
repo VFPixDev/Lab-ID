@@ -9,7 +9,7 @@ android {
         applicationId = "ru.pixdev.labid"
         minSdk = 30
         targetSdk = 37
-        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 29
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 30
         versionName = providers.gradleProperty("versionName").orNull ?: "1.3.4"
     }
     compileOptions {
@@ -19,11 +19,11 @@ android {
 }
 kotlin { jvmToolchain(21); compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-// Keep a single copy of the message contract and the storage allowlist on both platforms.
-abstract class CopyBridgeAssets : DefaultTask() {
+// Package the same license and WebView scripts on both platforms.
+abstract class CopySharedAssets : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val scripts: ConfigurableFileCollection
+    abstract val sharedAssets: ConfigurableFileCollection
 
     @get:OutputDirectory
     abstract val output: DirectoryProperty
@@ -32,18 +32,19 @@ abstract class CopyBridgeAssets : DefaultTask() {
     abstract val files: FileSystemOperations
 
     @TaskAction
-    fun copyScripts() {
-        check(scripts.files.all { it.isFile })
-        files.sync { from(scripts); into(output) }
+    fun copyAssets() {
+        check(sharedAssets.files.all { it.isFile })
+        files.sync { from(sharedAssets); into(output) }
     }
 }
 
 androidComponents.onVariants { variant ->
-    val copy = tasks.register<CopyBridgeAssets>("copy${variant.name.replaceFirstChar { it.uppercase() }}Bridge") {
-        scripts.from(rootProject.file("../ios/Resources/native-bridge.js"),
+    val copy = tasks.register<CopySharedAssets>("copy${variant.name.replaceFirstChar { it.uppercase() }}SharedAssets") {
+        sharedAssets.from(rootProject.file("../LICENSE"),
+            rootProject.file("../ios/Resources/native-bridge.js"),
             rootProject.file("../ios/Resources/native-storage.js"))
     }
-    variant.sources.assets?.addGeneratedSourceDirectory(copy, CopyBridgeAssets::output)
+    variant.sources.assets?.addGeneratedSourceDirectory(copy, CopySharedAssets::output)
 }
 
 dependencies {

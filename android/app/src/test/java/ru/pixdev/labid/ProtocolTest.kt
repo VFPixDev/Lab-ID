@@ -11,7 +11,7 @@ import java.util.Base64
 class ProtocolTest {
     @Test fun usesSameSyntheticFramesAsIos() {
         val vectors = JSONArray(File("../../ios/tests/protocol-vectors.json").readText())
-        assertTrue(vectors.length() > 25)
+        assertEquals(37, vectors.length())
         for (i in 0 until vectors.length()) {
             val vector = vectors.getJSONObject(i)
             val bytes = Base64.getDecoder().decode(vector.getString("frame"))
