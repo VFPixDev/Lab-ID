@@ -7,7 +7,7 @@ import java.util.Base64
 
 internal const val ORIGIN = "https://digital-id.max.ru"
 internal const val BOT = 8250447
-internal const val MAX_VERSION = "26.8.8"
+internal const val MAX_VERSION = "26.12.10"
 
 internal enum class Failure(val description: String) {
     CONNECTION("Не удалось связаться с MAX. Проверьте сеть и повторите попытку."),
@@ -29,7 +29,13 @@ internal enum class Failure(val description: String) {
     SCREEN_LOCK("Для доступа к Lab ID настройте блокировку экрана в Android."),
     QR("Не удалось получить QR-код. Проверьте сеть или откройте ID в MAX."),
     SETUP("Завершите настройку Цифрового ID на этом устройстве в оригинальном интерфейсе MAX."),
-    DENIED("Действие недоступно в этой версии.")
+    DENIED("Действие недоступно в этой версии."),
+    LOGIN_TOKEN("MAX не принял токен входа. Если ошибка повторится, войдите заново."),
+    LOGIN_BLOCKED("MAX заблокировал вход. Обратитесь в поддержку MAX."),
+    LOGIN_FLOOD("Слишком много попыток входа в MAX. Попробуйте позже."),
+    LOGIN_UNKNOWN_USER("MAX не нашёл пользователя. Проверьте аккаунт в MAX."),
+    LOGIN_UNAVAILABLE("Сервис входа MAX временно недоступен. Попробуйте позже."),
+    SAVE_LOGIN("Не удалось сохранить вход в защищённом хранилище. Повторите попытку.")
 }
 
 internal class LabError(val reason: Failure) : Exception(reason.name)
@@ -38,17 +44,34 @@ internal fun Map<*, *>.value(key: String) = this[key] as? Map<*, *> ?: emptyMap<
 internal fun Map<*, *>.text(key: String, max: Int = 8192) =
     (this[key] as? String)?.takeIf { it.isNotBlank() && it.length <= max } ?: fail(Failure.FORMAT)
 
-internal fun refusal(data: Map<*, *>): Failure = when (data.value("error")["code"] ?: data["error"]) {
-    "captcha.validation-failed" -> Failure.CAPTCHA
-    "auth.session-revoked", "auth.token-expired" -> Failure.REVOKED
-    "password2fa.wrong" -> Failure.PASSWORD
-    "auth.code-invalid" -> Failure.CODE
-    else -> Failure.REJECTED
+internal fun Packet.result(): Map<*, *> {
+    val result = payload as? Map<*, *> ?: emptyMap<Any, Any>()
+    if (cmd != 1 || result["error"] != null || result["status"] == "failed") fail(refusal(result, opcode))
+    if (opcode == 19 && payload !is Map<*, *>) fail(Failure.FORMAT)
+    return result
+}
+
+internal fun refusal(data: Map<*, *>, opcode: Int = 0): Failure {
+    val code = data.value("error")["code"] ?: data["error"] ?: data["code"]
+    if (opcode == 19) when (code) {
+        "login.token" -> return Failure.LOGIN_TOKEN
+        "login.blocked" -> return Failure.LOGIN_BLOCKED
+        "login.flood" -> return Failure.LOGIN_FLOOD
+        "user.not.found" -> return Failure.LOGIN_UNKNOWN_USER
+        "service.unavailable" -> return Failure.LOGIN_UNAVAILABLE
+    }
+    return when (code) {
+        "captcha.validation-failed" -> Failure.CAPTCHA
+        "auth.session-revoked", "auth.token-expired" -> Failure.REVOKED
+        "password2fa.wrong" -> Failure.PASSWORD
+        "auth.code-invalid" -> Failure.CODE
+        else -> Failure.REJECTED
+    }
 }
 
 internal fun loginPayload(token: String): Fields = mapOf(
     "token" to token, "chatsCount" to 0, "interactive" to false, "chatsSync" to 0,
-    "contactsSync" to 0, "presenceSync" to -1, "draftsSync" to 0
+    "contactsSync" to 0, "presenceSync" to -1, "draftsSync" to -1
 )
 
 internal class Challenge(val track: String, val url: String, val deadline: Long, val interval: Long) {

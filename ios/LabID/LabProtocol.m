@@ -75,7 +75,8 @@ NSString *LabSessionMessage(NSString *error){
 }
 NSString *LabReplyError(int command,int opcode,id payload){
  id code=[payload isKindOfClass:NSDictionary.class]?[payload objectForKey:@"error"]:nil;
- BOOL auth=opcode==17||opcode==18||opcode==19||opcode==115||opcode==224;
+ BOOL auth=opcode==6||opcode==17||opcode==18||opcode==19||opcode==115||opcode==224||
+           opcode==288||opcode==289||opcode==291;
  BOOL failed=auth&&[payload isKindOfClass:NSDictionary.class]&&[[payload objectForKey:@"status"]isEqual:@"failed"];
  if(command==1&&!failed&&(!auth||!code||code==NSNull.null))return nil;
  if((!code||code==NSNull.null)&&[payload isKindOfClass:NSDictionary.class])code=[payload objectForKey:@"code"];

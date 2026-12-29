@@ -19,6 +19,8 @@ int main(int argc,char **argv){@autoreleasepool{
  if(![LabReplyError(3,115,@{@"error":@{@"code":@"password2fa.wrong"}})isEqual:@"password2fa.wrong"])return 1;
  printf("Phone refusal classification passed\n");
  // Handshake success followed by an op19 refusal is not a network error.
+ for(NSNumber *op in @[@6,@17,@18,@19,@115,@224,@288,@289,@291])
+  if(!LabReplyError(1,op.intValue,@{@"status":@"failed"}))return 1;
  for(NSString *reason in @[@"login.token",@"login.blocked",@"login.flood",@"user.not.found",@"service.unavailable",@"error.limit.violate"]){
   for(id shape in @[reason,@{@"code":reason}]){
    NSDictionary *reply=[LabParse(LabFrame(3,2,19,@{@"error":shape}))objectForKey:@"payload"];

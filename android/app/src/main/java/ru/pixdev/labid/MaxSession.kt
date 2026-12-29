@@ -43,7 +43,7 @@ internal class MaxSession(private val log: Audit) : WebSocketListener() {
     private var socket: WebSocket? = null
     private var ready = false
 
-    suspend fun open(device: String, os: String, screen: String, token: String?) {
+    suspend fun open(device: String, os: String, screen: String) {
         check(socket == null)
         log.event(Audit.Event.OPEN)
         socket = network.newWebSocket(
@@ -55,7 +55,6 @@ internal class MaxSession(private val log: Audit) : WebSocketListener() {
             "osVersion" to os, "headerUserAgent" to "Lab ID", "appVersion" to MAX_VERSION,
             "screen" to screen, "timezone" to java.util.TimeZone.getDefault().id, "isPwa" to true
         )))
-        if (token != null) request(19, loginPayload(token))
         ready = true
     }
 
@@ -88,7 +87,7 @@ internal class MaxSession(private val log: Audit) : WebSocketListener() {
     }
 
     suspend fun request(op: Int, body: Fields? = null): Map<*, *> = serial.withLock {
-        check(ready || op == 6 || op == 19)
+        check(ready || op == 6)
         val began = SystemClock.elapsedRealtime()
         val seq = ++sequence
         require(seq <= 32767)
@@ -97,8 +96,7 @@ internal class MaxSession(private val log: Audit) : WebSocketListener() {
             if (socket?.send(Wire.encode(seq, op, body).toByteString()) != true) fail(Failure.CONNECTION)
             val response = withTimeoutOrNull(25000) { replies.receive() } ?: fail(Failure.CONNECTION)
             require(response.seq == seq && response.opcode == op)
-            val result = response.payload as? Map<*, *> ?: emptyMap<Any, Any>()
-            if (response.cmd != 1 || result["error"] != null) fail(refusal(result))
+            val result = response.result()
             log.event(Audit.Event.RESPONSE, op, began)
             result
         } catch (e: Exception) {

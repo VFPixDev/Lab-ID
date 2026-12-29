@@ -6,10 +6,10 @@ import android.view.Gravity
 import android.widget.ImageView
 import kotlinx.coroutines.*
 
-internal suspend fun MaxSession.connect(device: String, ui: Screens, token: String? = null) {
+internal suspend fun MaxSession.connect(device: String, ui: Screens) {
     val metrics = ui.root.resources.displayMetrics
     open(device, "Android ${android.os.Build.VERSION.RELEASE}",
-        "${metrics.heightPixels}x${metrics.widthPixels} ${metrics.density}x", token)
+        "${metrics.heightPixels}x${metrics.widthPixels} ${metrics.density}x")
 }
 
 internal class Login(
@@ -241,13 +241,12 @@ internal class Login(
             form(Step.PASSWORD, track)
             return
         }
-        val value = login.text("token")
-        requireNotNull(session).request(19, loginPayload(value))
-        saving = true
-        withContext(NonCancellable) {
-            vault.login(value)
+        val socket = requireNotNull(session)
+        LoginAttempt(null, login.text("token")).confirm(socket::request) { attempt, accepted ->
+            if (session !== socket) throw CancellationException()
+            saving = true
+            vault.saveLogin(attempt, accepted)
         }
-        currentCoroutineContext().ensureActive()
         done()
     }
 

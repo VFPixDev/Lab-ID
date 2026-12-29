@@ -59,9 +59,9 @@ private fun String.bytes() = Base64.getDecoder().decode(this)
 /** One encrypted record. A failed read or write never replaces a saved login. */
 internal class Vault(context: Context, private val log: Audit) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "lab-v1"))
+    private val owner = Any()
     @Volatile private var current = JSONObject()
     val account: String? get() = current.opt("account") as? String
-    val token: String? get() = current.opt("token") as? String
     val device: String get() = current.getString("device")
     val hasBiometry get() = current.has("box") && current.has("bio")
     fun stamp() = storedValue(current.optJSONObject("secure")?.opt("creation_timestamp::digitalId") as? String)
@@ -72,11 +72,14 @@ internal class Vault(context: Context, private val log: Audit) {
 
     companion object {
         private val serial = Mutex()
+        // Once a recreated activity reads the vault, reject edits from the previous instance.
+        private var activeOwner: Any? = null
         private const val NAME = "lab.record.v1"
     }
 
     suspend fun load() = withContext(Dispatchers.IO) {
         serial.withLock {
+            ensureActive()
             try {
                 if (file.baseFile.exists()) {
                     require(file.baseFile.length() <= Wire.LIMIT + 28)
@@ -87,15 +90,19 @@ internal class Vault(context: Context, private val log: Audit) {
                     require(record.has("token") == record.has("account"))
                     current = record
                 } else persist(JSONObject().put("device", UUID.randomUUID().toString()))
-            } catch (_: Exception) { fail(Failure.STORE) }
+                activeOwner = owner
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { fail(Failure.STORE) }
         }
     }
 
-    private fun persist(record: JSONObject) {
+    private suspend fun persist(record: JSONObject) {
         val began = SystemClock.elapsedRealtime()
         val data = record.toString().toByteArray()
         require(data.size <= Wire.LIMIT)
         val sealed = cipher(key(NAME, false, !file.baseFile.exists())).seal(data)
+        // Cancellation is honored through encryption. Once started, finish or roll back atomically.
+        currentCoroutineContext().ensureActive()
         val stream = file.startWrite()
         try {
             stream.write(sealed)
@@ -109,23 +116,34 @@ internal class Vault(context: Context, private val log: Audit) {
         log.event(Audit.Event.SAVE, began = began)
     }
 
-    private suspend fun edit(expected: String?, change: (JSONObject) -> Unit) = withContext(Dispatchers.IO) {
+    private suspend fun update(
+        expected: String?, failure: Failure, change: (JSONObject) -> JSONObject?
+    ) = withContext(Dispatchers.IO) {
         serial.withLock {
             ensureActive()
-            if (account != expected) fail(Failure.DENIED)
+            if (owner !== activeOwner || account != expected) fail(Failure.DENIED)
             try {
-                val next = JSONObject(current.toString())
-                change(next)
-                ensureActive()
+                val next = change(current) ?: return@withLock
                 persist(next)
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { fail(Failure.STORE) }
+            catch (e: LabError) { throw e }
+            catch (_: Exception) { fail(failure) }
         }
     }
 
-    suspend fun login(value: String) = edit(null) {
-        it.put("account", UUID.randomUUID().toString()).put("token", value)
+    private suspend fun edit(expected: String, change: (JSONObject) -> Unit) =
+        update(expected, Failure.STORE) { JSONObject(it.toString()).also(change) }
+
+    suspend fun savedLogin(expected: String): LoginAttempt = serial.withLock {
+        currentCoroutineContext().ensureActive()
+        if (owner !== activeOwner || account != expected) fail(Failure.DENIED)
+        val token = current.opt("token") as? String ?: fail(Failure.STORE)
+        if (token.isBlank() || token.length > 8192) fail(Failure.STORE)
+        LoginAttempt(expected, token)
     }
+
+    suspend fun saveLogin(attempt: LoginAttempt, accepted: String) =
+        update(attempt.account, Failure.SAVE_LOGIN) { attempt.updated(it, accepted) }
 
     suspend fun logout(account: String) {
         edit(account) { record ->

@@ -117,7 +117,11 @@ class MainActivity : ComponentActivity() {
                 val token = if (native) guard.takeToken(this) else null
                 val socket = MaxSession(log)
                 session = socket
-                socket.connect(vault.device, ui, requireNotNull(vault.token))
+                socket.connect(vault.device, ui)
+                vault.savedLogin(account).confirm(socket::request) { attempt, accepted ->
+                    if (session !== socket) throw CancellationException()
+                    vault.saveLogin(attempt, accepted)
+                }
                 val launch = Launch.parse(socket.request(160, mapOf("botId" to BOT)))
                 ensureActive()
                 ui.nav(false) { showSettings() }
