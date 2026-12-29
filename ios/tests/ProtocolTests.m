@@ -8,6 +8,16 @@ int main(int argc,char **argv){@autoreleasepool{
   count++;
  }
 
+ // MAX may return a string or nested error. No arbitrary response enters diagnostics.
+ for(NSDictionary *failure in @[@{@"error":@"captcha.validation-failed"},@{@"error":@{@"code":@"captcha.validation-failed"}}]){
+  if(![LabReplyError(3,17,failure)isEqual:@"captcha.validation-failed"])return 1;
+  if(![LabReplyError(1,17,failure)isEqual:@"captcha.validation-failed"])return 1;
+ }
+ if(LabReplyError(1,17,@{@"token":@"synthetic"})||LabReplyError(1,224,@{@"link":@"synthetic"}))return 1;
+ if(![LabReplyError(3,17,@{@"error":@"synthetic-secret"})isEqual:@"max_request_failed"])return 1;
+ if(![LabReplyError(3,18,@{@"error":@"auth.code-invalid"})isEqual:@"auth.code-invalid"])return 1;
+ if(![LabReplyError(3,115,@{@"error":@{@"code":@"password2fa.wrong"}})isEqual:@"password2fa.wrong"])return 1;
+ printf("Phone refusal classification passed\n");
  // Inspect both return channels without modifying or logging signed payloads.
  NSString *raw=@"auth_date=100&start_param=ERROR_PHONE_MISMATCH&hash=synthetic%2Btest";
  NSURLQueryItem *item=[NSURLQueryItem queryItemWithName:@"WebAppData" value:raw];

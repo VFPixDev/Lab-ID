@@ -56,7 +56,16 @@ NSString *LabQRConfirmationState(id value){
  if([available isEqual:@(YES)])return @"confirmed";
  return [available isEqual:@(NO)]?@"waiting":@"unsupported";
 }
-NSString *LabSafeError(NSString *error){NSSet *known=[NSSet setWithArray:@[@"captcha.validation-failed",@"password2fa.wrong",@"auth.code-invalid",@"auth.token-expired",@"auth.session-revoked",@"max_request_failed",@"max_not_connected",@"native_auth_connection_changed",@"native_auth_cancelled",@"profile_delete_cancelled",@"max_disconnected",@"max_connection_failed",@"max_send_failed",@"max_timeout",@"invalid_frame",@"invalid_qr_response",@"qr_expired",@"invalid_phone",@"native_pair_expired",@"already_authenticated",@"storage_failed",@"invalid_callback",@"native_photo_not_started",@"callback_state_mismatch",@"operation_busy",@"network_failed",@"unknown_auth_response",@"biometry_token_not_found",@"biometry_denied",@"biometry_unavailable",@"gosuslugi_unavailable",@"external_link_denied",@"ERROR_PHONE_MISMATCH",@"ERROR_PHONE_NO_GRANTS",@"ERROR_DIFFERENT_PHOTO_ALREADY_EXISTS",@"ERROR_ACCESS_DENIED",@"ERROR_ACCOUNT_NOT_TRUSTED",@"ERROR_STATE_NOT_FOUND",@"ERROR_ACCOUNT_ALREADY_TAKEN",@"ERROR_OID_MISMATCH",@"ERROR_UID_MISMATCH",@"ERROR_DIFFERENT_ACCOUNT_ALREADY_BOUND",@"ERROR_UNKNOWN"]];return [known containsObject:error]?error:@"unclassified_error";}
+NSString *LabReplyError(int command,int opcode,id payload){
+ id code=[payload isKindOfClass:NSDictionary.class]?[payload objectForKey:@"error"]:nil;
+ // An auth payload can itself carry a refusal even in a response frame.
+ BOOL auth=opcode==17||opcode==18||opcode==19||opcode==115||opcode==224;
+ if(command==1&&(!auth||!code||code==NSNull.null))return nil;
+ if([code isKindOfClass:NSDictionary.class])code=[code objectForKey:@"code"];
+ if([code isKindOfClass:NSString.class]&&[@[@"captcha.validation-failed",@"password2fa.wrong",@"auth.code-invalid",@"auth.token-expired",@"auth.session-revoked"]containsObject:code])return code;
+ return @"max_request_failed";
+}
+NSString *LabSafeError(NSString *error){NSSet *known=[NSSet setWithArray:@[@"captcha_cancelled",@"captcha_unavailable",@"captcha_expired",@"phone_code_expired",@"captcha.validation-failed",@"password2fa.wrong",@"auth.code-invalid",@"auth.token-expired",@"auth.session-revoked",@"max_request_failed",@"max_not_connected",@"native_auth_connection_changed",@"native_auth_cancelled",@"profile_delete_cancelled",@"max_disconnected",@"max_connection_failed",@"max_send_failed",@"max_timeout",@"invalid_frame",@"invalid_qr_response",@"qr_expired",@"invalid_phone",@"native_pair_expired",@"already_authenticated",@"storage_failed",@"invalid_callback",@"native_photo_not_started",@"callback_state_mismatch",@"operation_busy",@"network_failed",@"unknown_auth_response",@"biometry_token_not_found",@"biometry_denied",@"biometry_unavailable",@"gosuslugi_unavailable",@"external_link_denied",@"ERROR_PHONE_MISMATCH",@"ERROR_PHONE_NO_GRANTS",@"ERROR_DIFFERENT_PHOTO_ALREADY_EXISTS",@"ERROR_ACCESS_DENIED",@"ERROR_ACCOUNT_NOT_TRUSTED",@"ERROR_STATE_NOT_FOUND",@"ERROR_ACCOUNT_ALREADY_TAKEN",@"ERROR_OID_MISMATCH",@"ERROR_UID_MISMATCH",@"ERROR_DIFFERENT_ACCOUNT_ALREADY_BOUND",@"ERROR_UNKNOWN"]];return [known containsObject:error]?error:@"unclassified_error";}
 // A confirmed-photo return may carry a large signed payload. Keep a hard total
 // budget and query-count bound before Foundation creates decoded query items.
 static const NSUInteger PhotoReturnLimit=4*1024*1024;

@@ -7,6 +7,7 @@ NSDictionary *LabParseDetailed(NSData *data,NSDictionary **diagnostic);
 NSDictionary *LabQRParameters(id value);
 // Fixed labels only; no payload values are returned for diagnostics.
 NSString *LabQRConfirmationState(id value);
+NSString *LabReplyError(int command,int opcode,id payload);
 NSString *LabSafeError(NSString *error);
 NSDictionary *LabLinkShape(NSURL *url);
 BOOL LabCallback(NSURL *url,BOOL strict);

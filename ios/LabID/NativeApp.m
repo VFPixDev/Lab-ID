@@ -8,6 +8,8 @@
 #import "LabOptions.h"
 #import "LabPolicy.h"
 #import "LabLoginFlow.h"
+#import "LabPhoneFlow.h"
+#import "LabCaptchaController.h"
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 static UIColor *BG(void){return UIColor.blackColor;}
@@ -29,9 +31,17 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 @property(nonatomic) NSUInteger lockGeneration;
 @property(nonatomic) NSTimeInterval backgroundAt;
 @property(nonatomic,strong) NSDate *authUntil,*resendAt;
+@property(nonatomic,strong) LabPhoneAttempt *phoneAttempt;
+@property(nonatomic,strong) LabCaptchaController *captcha;
+@property(nonatomic,copy) NSString *authPhone;
+- (void)sendCodeRequest:(NSDictionary *)payload attempt:(LabPhoneAttempt *)attempt;
+- (void)finishAuth:(NSDictionary *)result error:(NSString *)error;
 @property(nonatomic,copy) NSString *stage,*authToken,*challenge,*qrTrack;
 @property(nonatomic,strong) NSURL *qrLink,*pendingReturnURL;
-@property(nonatomic,strong) NSTimer *qrTimer;
+@property(nonatomic,strong) NSTimer *qrTimer,*resendTimer;
+@property(nonatomic,strong) UIButton *resendButton;
+- (void)updateResendButton;
+- (void)stopResendTimer;
 @property(nonatomic,strong) UIScrollView *authScroll;
 @property(nonatomic,strong) UIView *notice;
 @property(nonatomic,strong) UIScreenEdgePanGestureRecognizer *edgeBack;
@@ -138,10 +148,10 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 }
 - (UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
 - (void)viewWillDisappear:(BOOL)animated {
- [super viewWillDisappear:animated];
+ [super viewWillDisappear:animated];[self stopResendTimer];
  [self finishDeleteConsent:NO];[self.core cancelBiometry];
 }
-- (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];if(self.needsInitialUnlock){self.needsInitialUnlock=NO;[self resign];if(!self.unlockAttempted)[self unlock];}}
+- (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];[self updateResendButton];if(self.needsInitialUnlock){self.needsInitialUnlock=NO;[self resign];if(!self.unlockAttempted)[self unlock];}}
 - (UIViewController *)presenter{UIViewController *vc=self.tabBarController?:self.view.window.rootViewController;if([vc isKindOfClass:UITabBarController.class])vc=[(UITabBarController*)vc selectedViewController];if([vc isKindOfClass:UINavigationController.class])vc=[(UINavigationController*)vc topViewController];return vc?:self;}
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer{return (self.canGoBack||self.temporaryOriginal)&&!self.web.hidden&&!self.privacy.superview&&self.tabBarController.selectedIndex==0;}
 - (void)edgePan:(UIScreenEdgePanGestureRecognizer *)gesture {
@@ -170,6 +180,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  });
 }
 - (void)clearForm {
+ [self stopResendTimer];self.resendButton=nil;
  [self.field resignFirstResponder];self.field.text=@"";self.field=nil;self.submit=nil;self.status=nil;
  [self.loading stopAnimating];self.loading=nil;
  for(UIView *v in self.form.arrangedSubviews){[self.form removeArrangedSubview:v];[v removeFromSuperview];}
@@ -217,6 +228,15 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  [self.form addArrangedSubview:field];[self.form setCustomSpacing:16 afterView:field];
  self.submit=[self button:phone?@"Получить код":@"Продолжить" action:@selector(submitLogin)];
  self.submit.accessibilityIdentifier=@"login.continue";[self.form addArrangedSubview:self.submit];
+ if(code){
+  UIButtonConfiguration *style=[UIButtonConfiguration plainButtonConfiguration];
+  style.titleLineBreakMode=NSLineBreakByWordWrapping;style.titleAlignment=UIButtonConfigurationTitleAlignmentCenter;
+  self.resendButton=[UIButton buttonWithConfiguration:style primaryAction:nil];
+  [self.resendButton addTarget:self action:@selector(resendCode) forControlEvents:UIControlEventTouchUpInside];
+  self.resendButton.accessibilityIdentifier=@"login.resend";
+  [self.resendButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+  [self.form addArrangedSubview:self.resendButton];[self updateResendButton];
+ }
  UIButton *alternative=phone?[self button:@"Войти по QR-коду" action:@selector(startQR)]:[self button:@"Другой способ входа" action:@selector(resetLogin)];
  alternative.accessibilityIdentifier=phone?@"login.qr":@"login.back";[self.form addArrangedSubview:alternative];
  self.status=[self label:@"" size:15];self.status.accessibilityIdentifier=@"login.status";[self.form addArrangedSubview:self.status];
@@ -230,7 +250,12 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  if(field==self.field&&!self.busy)[self submitLogin];
  return NO;
 }
-- (void)showError:(NSString *)error{NSDictionary *m=@{@"id_page_unavailable":@"Страница MAX сейчас недоступна. Повторите открытие позже.",@"captcha.validation-failed":@"MAX требует CAPTCHA. Телефонный вход пока ограничен. Используйте QR MAX.",@"password2fa.wrong":@"Неверный пароль MAX.",@"invalid_phone":@"Введите полный номер: +7 и 10 цифр.",@"already_authenticated":@"Сохранён вход. В меню выберите «Обновить ID» или явно выйдите перед новым входом.",@"storage_failed":@"Защищённые данные недоступны. Повторите запуск после разблокировки телефона.",@"invalid_callback":@"Формат возврата не распознан. Ссылка не отправлена. Скачайте безопасный отчёт в меню.",@"native_photo_not_started":@"Нет активного создания фото. Начните переход из оригинального ID.",@"callback_state_mismatch":@"Возврат не соответствует текущему подключению Госуслуг.",@"biometry_token_not_found":@"Ключ ID недоступен. Используйте ПИН-код в оригинальном ID, затем настройте Face ID.",@"qr_expired":@"QR истёк. Запросите новый.",@"biometry_denied":@"Face ID не подтверждён. Можно повторить проверку.",@"biometry_unavailable":@"Face ID недоступен на этом устройстве. Используйте ПИН-код на странице ID."};NSString *safe=LabSafeError(error);NSDictionary *transport=@{@"invalid_frame":@"Не удалось разобрать ответ MAX. Скачайте отчёт в меню.",@"max_connection_failed":@"Не удалось подключиться к MAX. Проверьте сеть и повторите попытку.",@"max_disconnected":@"Соединение с MAX прервалось. Повторите попытку.",@"max_not_connected":@"Нет соединения с MAX. Повторите попытку.",@"max_timeout":@"MAX не ответил вовремя. Повторите попытку.",@"invalid_qr_response":@"MAX вернул неподдерживаемый формат QR. Скачайте отчёт в меню.",@"auth.code-invalid":@"Неверный код подтверждения.",@"auth.token-expired":@"Сессия MAX истекла. Выйдите через меню и войдите снова.",@"auth.session-revoked":@"Вход отозван в MAX. Выйдите через меню и войдите снова."};NSString *text=m[safe]?:transport[safe]?:([safe hasPrefix:@"ERROR_"]?[@"MAX отклонил привязку: "stringByAppendingString:safe]:@"Не удалось завершить действие. Повторите попытку или скачайте отчёт в меню.");self.status.text=text;self.settings.lastError=text;self.settings.navigationController.tabBarItem.badgeValue=@"!";[(LabShellController *)self.tabBarController refreshTabs];[self.core log:@"native.action_failed" fields:@{@"status":@"failed",@"reason":safe}];if(!self.form.hidden){
+- (void)showError:(NSString *)error{NSDictionary *m=@{@"id_page_unavailable":@"Страница MAX сейчас недоступна. Повторите открытие позже.",@"captcha.validation-failed":@"MAX не принял результат проверки. Повторите вход или используйте QR-код.",
+ @"captcha_unavailable":@"Проверка VK недоступна. Повторите вход или используйте QR-код.",
+ @"captcha_cancelled":@"Проверка отменена. Чтобы продолжить, запросите код ещё раз.",
+ @"captcha_expired":@"Время проверки истекло. Запросите код ещё раз.",
+ @"phone_code_expired":@"Время входа истекло. Запросите новый код.",
+ @"native_auth_connection_changed":@"Соединение с MAX прервалось. Запросите код ещё раз.",@"password2fa.wrong":@"Неверный пароль MAX.",@"invalid_phone":@"Введите полный номер: +7 и 10 цифр.",@"already_authenticated":@"Сохранён вход. В меню выберите «Обновить ID» или явно выйдите перед новым входом.",@"storage_failed":@"Защищённые данные недоступны. Повторите запуск после разблокировки телефона.",@"invalid_callback":@"Формат возврата не распознан. Ссылка не отправлена. Скачайте безопасный отчёт в меню.",@"native_photo_not_started":@"Нет активного создания фото. Начните переход из оригинального ID.",@"callback_state_mismatch":@"Возврат не соответствует текущему подключению Госуслуг.",@"biometry_token_not_found":@"Ключ ID недоступен. Используйте ПИН-код в оригинальном ID, затем настройте Face ID.",@"qr_expired":@"QR истёк. Запросите новый.",@"biometry_denied":@"Face ID не подтверждён. Можно повторить проверку.",@"biometry_unavailable":@"Face ID недоступен на этом устройстве. Используйте ПИН-код на странице ID."};NSString *safe=LabSafeError(error);NSDictionary *transport=@{@"invalid_frame":@"Не удалось разобрать ответ MAX. Скачайте отчёт в меню.",@"max_connection_failed":@"Не удалось подключиться к MAX. Проверьте сеть и повторите попытку.",@"max_disconnected":@"Соединение с MAX прервалось. Повторите попытку.",@"max_not_connected":@"Нет соединения с MAX. Повторите попытку.",@"max_timeout":@"MAX не ответил вовремя. Повторите попытку.",@"invalid_qr_response":@"MAX вернул неподдерживаемый формат QR. Скачайте отчёт в меню.",@"auth.code-invalid":@"Неверный код подтверждения.",@"auth.token-expired":@"Сессия MAX истекла. Выйдите через меню и войдите снова.",@"auth.session-revoked":@"Вход отозван в MAX. Выйдите через меню и войдите снова."};NSString *text=m[safe]?:transport[safe]?:([safe hasPrefix:@"ERROR_"]?[@"MAX отклонил привязку: "stringByAppendingString:safe]:@"Не удалось завершить действие. Повторите попытку или скачайте отчёт в меню.");self.status.text=text;self.settings.lastError=text;self.settings.navigationController.tabBarItem.badgeValue=@"!";[(LabShellController *)self.tabBarController refreshTabs];[self.core log:@"native.action_failed" fields:@{@"status":@"failed",@"reason":safe}];if(!self.form.hidden){
   self.status.textColor=UIColor.systemOrangeColor;
   if([self.stage isEqual:@"restore"]){[self.loading stopAnimating];self.submit.hidden=NO;}
   if(!self.privacy.superview&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive){
@@ -243,14 +268,174 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  [self toast:text];
 }
 - (BOOL)textField:(UITextField *)f shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)replacement{if(![self.stage isEqual:@"phone"])return YES;NSString *raw=[f.text stringByReplacingCharactersInRange:range withString:replacement];NSString *d=[[raw componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if(d.length==11&&([d hasPrefix:@"8"]||[d hasPrefix:@"7"]))d=[d substringFromIndex:1];else if([raw hasPrefix:@"+7"]&&[d hasPrefix:@"7"])d=[d substringFromIndex:1];if(replacement.length==0&&range.length>0){NSString *old=[[f.text componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if([old hasPrefix:@"7"])old=[old substringFromIndex:1];if([d isEqual:old]&&d.length){NSString *head=[f.text substringToIndex:range.location];NSUInteger before=[[[head componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""]length];NSUInteger index=MIN(d.length-1,before>=2?before-2:0);d=[d stringByReplacingCharactersInRange:NSMakeRange(index,1) withString:@""];}}if(d.length>10)return NO;NSString *s=@"+7";if(d.length)s=[s stringByAppendingFormat:@" (%@",[d substringToIndex:MIN(3,d.length)]];if(d.length>=3)s=[s stringByAppendingString:@")"];if(d.length>3)s=[s stringByAppendingFormat:@" %@",[d substringWithRange:NSMakeRange(3,MIN(3,d.length-3))]];if(d.length>6)s=[s stringByAppendingFormat:@"-%@",[d substringWithRange:NSMakeRange(6,MIN(2,d.length-6))]];if(d.length>8)s=[s stringByAppendingFormat:@"-%@",[d substringFromIndex:8]];f.text=d.length?s:@"";return NO;}
-- (void)resetLogin{self.authNeedsOpenID=NO;LabQRCancel(&_qrFlow);[self endAuthBackground];[self hideNative];[self.nativeCard suspend];[self.qrTimer invalidate];self.qrTimer=nil;self.authToken=nil;self.challenge=nil;self.authUntil=nil;self.qrTrack=nil;self.qrLink=nil;self.busy=NO;[self loginForm:[self.core hasLogin]?@"restore":@"phone"];}
-- (void)submitLogin{if([self.core hasLogin]){[self showError:@"already_authenticated"];return;}if(self.busy)return;NSString *stage=self.stage,*input=self.field.text?:@"";if([stage isEqual:@"phone"]){NSString *d=[[input componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];if(d.length!=11||![d hasPrefix:@"7"]){[self showError:@"invalid_phone"];return;}if([self.resendAt timeIntervalSinceNow]>0){self.status.text=[NSString stringWithFormat:@"Повторный запрос через %ld с.",(long)ceil(MAX(1,self.resendAt.timeIntervalSinceNow))];
- UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;}input=[@"+"stringByAppendingString:d];}else if([self.authUntil timeIntervalSinceNow]<=0){[self resetLogin];return;}else if([stage isEqual:@"code"]&&(input.length!=(NSUInteger)self.codeLength||[input rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location!=NSNotFound)){self.status.text=@"Введите полный код.";UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;}else if(!input.length||input.length>2048){
- self.status.text=input.length?@"Слишком длинный пароль.":@"Введите пароль.";
- UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;
- }uint64_t revision=self.qrFlow.revision;self.busy=YES;self.submit.enabled=NO;self.status.textColor=UIColor.secondaryLabelColor;self.status.text=@"Подключаемся к MAX…";[self.field resignFirstResponder];
- [self.core connect:^(id v,NSString *e){if(revision!=self.qrFlow.revision)return;if(e){[self finishAuth:nil error:e];return;}if([stage isEqual:@"phone"]){self.resendAt=[NSDate dateWithTimeIntervalSinceNow:60];[self.core request:17 payload:@{@"phone":input,@"type":@"START_AUTH",@"language":@"ru"} reply:^(id value,NSString *error){if(revision!=self.qrFlow.revision)return;if(error){[self finishAuth:nil error:error];return;}if(![value isKindOfClass:NSDictionary.class]||![value[@"token"]isKindOfClass:NSString.class]||![value[@"token"]length]||[value[@"token"]length]>8192||value[@"callOutParams"]||(value[@"codeLength"]&&![value[@"codeLength"]isKindOfClass:NSNumber.class])){[self finishAuth:nil error:@"unknown_auth_response"];return;}self.authToken=value[@"token"];self.authUntil=[NSDate dateWithTimeIntervalSinceNow:600];self.codeLength=MAX(4,MIN(8,[value[@"codeLength"]integerValue]?:6));self.busy=NO;[self loginForm:@"code"];}];}else{int op=[stage isEqual:@"password"]?115:18;NSDictionary *p=op==115?@{@"trackId":self.challenge?:@"",@"password":input}:@{@"token":self.authToken?:@"",@"verifyCode":input,@"authTokenType":@"CHECK_CODE"};[self.core request:op payload:p reply:^(id value,NSString *error){if(revision!=self.qrFlow.revision)return;if(error){[self finishAuth:nil error:error];return;}[self.core acceptLogin:value guard:^BOOL{return revision==self.qrFlow.revision;} reply:^(id result,NSString *failure){if(revision==self.qrFlow.revision)[self finishAuth:result error:failure];}];}];}}];}
-- (void)finishAuth:(NSDictionary *)result error:(NSString *)error{self.busy=NO;self.submit.enabled=YES;self.field.text=@"";if(error){[self endAuthBackground];if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)[self.core close];[self showError:error];return;}if([result[@"stage"]isEqual:@"password"]){self.challenge=result[@"trackId"];self.authUntil=[NSDate dateWithTimeIntervalSinceNow:600];[self.qrTimer invalidate];self.qrTimer=nil;[self loginForm:@"password"];}else if([result[@"stage"]isEqual:@"done"]){self.authToken=nil;self.challenge=nil;self.authUntil=nil;[self.qrTimer invalidate];self.qrTimer=nil;[self endAuthBackground];self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive){self.authNeedsOpenID=NO;[self openID];}else{self.authNeedsOpenID=YES;self.requiresUnlock=YES;self.needsInitialUnlock=YES;[self.core close];[self.core log:@"native.auth_saved_in_background" fields:@{}];}}}
+- (void)resetLogin{[self cancelPhoneAttempt];self.authPhone=nil;self.authNeedsOpenID=NO;LabQRCancel(&_qrFlow);[self endAuthBackground];[self hideNative];[self.nativeCard suspend];[self.qrTimer invalidate];self.qrTimer=nil;self.authToken=nil;self.challenge=nil;self.authUntil=nil;self.qrTrack=nil;self.qrLink=nil;self.busy=NO;[self loginForm:[self.core hasLogin]?@"restore":@"phone"];}
+- (void)cancelPhoneAttempt {
+ [self.phoneAttempt cancel];self.phoneAttempt=nil;
+ LabCaptchaController *controller=self.captcha;self.captcha=nil;[controller cancel];
+ self.field.enabled=YES;self.submit.enabled=YES;
+}
+- (BOOL)canContinuePhone {
+ return ![self.core hasLogin]&&self.busy&&self.tabBarController.selectedIndex==0&&!self.backgroundAt&&
+        !self.privacy.superview&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
+}
+- (void)showCaptcha:(NSURL *)url attempt:(LabPhoneAttempt *)attempt {
+ if(![self canContinuePhone]||!self.view.window||self.presentedViewController||attempt.connection!=self.core.activeConnectionID){
+  [self finishAuth:nil error:@"captcha_cancelled"];return;
+ }
+ __weak typeof(self) weak=self;
+ NSTimeInterval shown=LabElapsedNow();
+ self.captcha=[[LabCaptchaController alloc]initWithURL:url completion:^(NSString *token,NSString *failure){
+  NativeController *owner=weak;
+  if(owner.phoneAttempt!=attempt)return;
+  owner.captcha=nil;
+  [owner.core log:@"native.captcha_finished" fields:@{@"status":failure?LabSafeError(failure):@"response_received",
+      @"elapsedMs":@((NSUInteger)(MAX(0,LabElapsedNow()-shown)*1000))}];
+  if(failure||![owner canContinuePhone]){[owner finishAuth:nil error:failure?:@"captcha_cancelled"];return;}
+  if(attempt.connection!=owner.core.activeConnectionID){[owner finishAuth:nil error:@"native_auth_connection_changed"];return;}
+  NSDictionary *payload=[attempt retryWithToken:token connection:owner.core.activeConnectionID now:LabElapsedNow()];
+  if(!payload){[owner finishAuth:nil error:@"captcha_expired"];return;}
+  [owner sendCodeRequest:payload attempt:attempt];
+ }];
+ if(!self.captcha){[self finishAuth:nil error:@"captcha_unavailable"];return;}
+ UINavigationController *screen=[[UINavigationController alloc]initWithRootViewController:self.captcha];
+ screen.modalPresentationStyle=UIModalPresentationFullScreen;screen.modalInPresentation=YES;
+ [self.core log:@"native.captcha_shown" fields:@{}];
+ [self presentViewController:screen animated:NO completion:nil];
+}
+- (void)requestCaptcha:(NSDictionary *)parameters attempt:(LabPhoneAttempt *)attempt {
+ if(![self canContinuePhone]){[self finishAuth:nil error:@"captcha_cancelled"];return;}
+ self.status.text=@"Открываем проверку VK…";
+ __weak typeof(self) weak=self;
+ __weak LabPhoneAttempt *pending=attempt;
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+  NativeController *owner=weak;
+  if(pending&&owner.phoneAttempt==pending&&owner.captcha)[owner.captcha expire];
+ });
+ [self.core request:224 payload:parameters onConnection:attempt.connection reply:^(id value,NSString *error){
+  if(self.phoneAttempt!=attempt)return;
+  if(error){[self finishAuth:nil error:error];return;}
+  NSURL *url=[value isKindOfClass:NSDictionary.class]?LabCaptchaURL(value[@"link"]):nil;
+  if(!url){[self finishAuth:nil error:@"captcha_unavailable"];return;}
+  if(![attempt challengeActiveAt:LabElapsedNow()]){[self finishAuth:nil error:@"captcha_expired"];return;}
+  [self showCaptcha:url attempt:attempt];
+ }];
+}
+- (void)sendCodeRequest:(NSDictionary *)payload attempt:(LabPhoneAttempt *)attempt {
+ if(self.phoneAttempt!=attempt)return;
+ if([self.stage isEqual:@"code"]&&[self.authUntil timeIntervalSinceNow]<=0){[self expiredCode];return;}
+ if(!payload||![self canContinuePhone]){[self finishAuth:nil error:@"captcha_cancelled"];return;}
+ self.status.text=@"Запрашиваем код у MAX…";
+ // A timeout may mean a code was sent. Never automatically repeat it.
+ self.resendAt=[NSDate dateWithTimeIntervalSinceNow:60];
+ [self.core request:17 payload:payload onConnection:attempt.connection reply:^(id value,NSString *error){
+  if(self.phoneAttempt!=attempt)return;
+  if([error isEqual:@"captcha.validation-failed"]){
+   self.resendAt=nil;
+   NSDictionary *challenge=[attempt challengeForError:error now:LabElapsedNow()];
+   if(challenge){[self requestCaptcha:challenge attempt:attempt];return;}
+  }
+  if(error){[self finishAuth:nil error:error];return;}
+  NSDictionary *info=LabPhoneCodeInfo(value);
+  if(!info){[self finishAuth:nil error:@"unknown_auth_response"];return;}
+  self.authToken=info[@"token"];self.authPhone=attempt.phone;
+  self.authUntil=[NSDate dateWithTimeIntervalSinceNow:600];
+  self.resendAt=[NSDate dateWithTimeIntervalSinceNow:[info[@"retryAfter"]doubleValue]];
+  self.codeLength=[info[@"codeLength"]integerValue];
+  [self cancelPhoneAttempt];self.busy=NO;[self loginForm:@"code"];
+ }];
+}
+- (void)expiredCode {
+ NSString *phone=self.authPhone;
+ [self resetLogin];
+ if(phone.length==12&&[self.stage isEqual:@"phone"]){
+  [self textField:self.field shouldChangeCharactersInRange:NSMakeRange(0,0) replacementString:phone];
+ }
+ [self showError:@"phone_code_expired"];
+}
+- (void)stopResendTimer {
+ [self.resendTimer invalidate];self.resendTimer=nil;
+}
+- (void)updateResendButton {
+ if(!self.resendButton||![self.stage isEqual:@"code"]||self.form.hidden||self.backgroundAt||
+    self.tabBarController.selectedIndex!=0||self.captcha||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){
+  [self stopResendTimer];return;
+ }
+ NSInteger seconds=(NSInteger)ceil(MAX(0,self.resendAt.timeIntervalSinceNow));
+ UIButtonConfiguration *style=self.resendButton.configuration;
+ style.title=seconds?[NSString stringWithFormat:@"Запросить снова через %ld с",(long)seconds]:@"Запросить снова";
+ style.baseForegroundColor=seconds?UIColor.secondaryLabelColor:Mint();
+ self.resendButton.configuration=style;
+ self.resendButton.enabled=!self.busy&&seconds==0;
+ if(seconds==0){[self stopResendTimer];return;}
+ if(!self.resendTimer){
+  __weak typeof(self) weak=self;
+  self.resendTimer=[NSTimer timerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){
+   if(!weak){[timer invalidate];return;}
+   [weak updateResendButton];
+  }];
+  [NSRunLoop.mainRunLoop addTimer:self.resendTimer forMode:NSRunLoopCommonModes];
+ }
+}
+- (void)resendCode {
+ if(!self.busy&&[self.stage isEqual:@"code"]&&self.authPhone.length)[self requestCode:self.authPhone resend:YES];
+}
+- (void)requestCode:(NSString *)phone resend:(BOOL)resend {
+ if(self.busy||[self.core hasLogin])return;
+ if(resend&&(!self.authToken.length||[self.authUntil timeIntervalSinceNow]<=0)){
+  [self expiredCode];return;
+ }
+ if([self.resendAt timeIntervalSinceNow]>0){
+  self.status.text=[NSString stringWithFormat:@"Повторный запрос через %ld с.",(long)ceil(MAX(1,self.resendAt.timeIntervalSinceNow))];
+  UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;
+ }
+ self.busy=YES;self.submit.enabled=NO;self.resendButton.enabled=NO;[self.field resignFirstResponder];self.field.enabled=NO;
+ self.status.textColor=UIColor.secondaryLabelColor;self.status.text=@"Подключаемся к MAX…";
+ uint64_t revision=self.qrFlow.revision;
+ [self.core connect:^(id v,NSString *error){
+  if(revision!=self.qrFlow.revision)return;
+  if(error){[self finishAuth:nil error:error];return;}
+  self.phoneAttempt=[[LabPhoneAttempt alloc]initWithPhone:phone resend:resend connection:self.core.activeConnectionID];
+  if(!self.phoneAttempt){[self finishAuth:nil error:@"invalid_phone"];return;}
+  [self sendCodeRequest:[self.phoneAttempt firstRequest] attempt:self.phoneAttempt];
+ }];
+}
+- (void)submitLogin {
+ if([self.core hasLogin]){[self showError:@"already_authenticated"];return;}
+ if(self.busy)return;
+ NSString *stage=self.stage,*input=self.field.text?:@"";
+ if([stage isEqual:@"phone"]){
+  NSString *digits=[[input componentsSeparatedByCharactersInSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet]componentsJoinedByString:@""];
+  if(digits.length!=11||![digits hasPrefix:@"7"]){[self showError:@"invalid_phone"];return;}
+  [self requestCode:[@"+"stringByAppendingString:digits] resend:NO];return;
+ }
+ if([self.authUntil timeIntervalSinceNow]<=0){[self expiredCode];return;}
+ if([stage isEqual:@"code"]&&(input.length!=(NSUInteger)self.codeLength||[input rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location!=NSNotFound)){
+  self.status.text=@"Введите полный код.";UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;
+ }
+ if(!input.length||input.length>2048){
+  self.status.text=input.length?@"Слишком длинный пароль.":@"Введите пароль.";
+  UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);return;
+ }
+ uint64_t revision=self.qrFlow.revision;self.busy=YES;self.submit.enabled=NO;self.resendButton.enabled=NO;
+ self.status.textColor=UIColor.secondaryLabelColor;self.status.text=@"Подключаемся к MAX…";[self.field resignFirstResponder];
+ [self.core connect:^(id v,NSString *error){
+  if(revision!=self.qrFlow.revision)return;
+  if(error){[self finishAuth:nil error:error];return;}
+  int op=[stage isEqual:@"password"]?115:18;
+  NSDictionary *p=op==115?@{@"trackId":self.challenge?:@"",@"password":input}:@{@"token":self.authToken?:@"",@"verifyCode":input,@"authTokenType":@"CHECK_CODE"};
+  [self.core request:op payload:p reply:^(id value,NSString *failure){
+   if(revision!=self.qrFlow.revision)return;
+   if(failure){[self finishAuth:nil error:failure];return;}
+   [self.core acceptLogin:value guard:^BOOL{return revision==self.qrFlow.revision;} reply:^(id result,NSString *e){
+    if(revision==self.qrFlow.revision)[self finishAuth:result error:e];
+   }];
+  }];
+ }];
+}
+- (void)finishAuth:(NSDictionary *)result error:(NSString *)error{[self cancelPhoneAttempt];self.busy=NO;
+ if(![self.stage isEqual:@"phone"])self.field.text=@"";
+ if(error&&[error isEqual:@"auth.token-expired"]&&![self.core hasLogin]){[self expiredCode];return;}
+ if(error){[self updateResendButton];[self endAuthBackground];if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)[self.core close];[self showError:error];return;}if([result[@"stage"]isEqual:@"password"]){self.authPhone=nil;self.authToken=nil;self.challenge=result[@"trackId"];self.authUntil=[NSDate dateWithTimeIntervalSinceNow:600];[self.qrTimer invalidate];self.qrTimer=nil;[self loginForm:@"password"];}else if([result[@"stage"]isEqual:@"done"]){[self stopResendTimer];self.resendButton=nil;self.authPhone=nil;self.authToken=nil;self.challenge=nil;self.authUntil=nil;[self.qrTimer invalidate];self.qrTimer=nil;[self endAuthBackground];self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive){self.authNeedsOpenID=NO;[self openID];}else{self.authNeedsOpenID=YES;self.requiresUnlock=YES;self.needsInitialUnlock=YES;[self.core close];[self.core log:@"native.auth_saved_in_background" fields:@{}];}}}
 - (void)checkEntry{if(!self.entryPending||!self.core.signedData.length||self.requiresUnlock||self.needsInitialUnlock||![self.core hasLogin]||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;self.entryPending=NO;[self.autoReply checkOnEntry];}
 - (NSTimeInterval)lockDelay{NSNumber *delay=self.core.preferences[@"lockDelay"];return [@[@0,@30,@120]containsObject:delay]?delay.doubleValue:30;}
 - (void)options:(NSString *)kind{__weak typeof(self) weak=self;LabOptionsController *screen=[[LabOptionsController alloc]initWithCore:self.core autoReply:self.autoReply kind:kind changed:^{NativeController *s=weak;[s.settings refresh];if([kind isEqual:@"display"]){if([s.core.preferences[@"display"]isEqual:@"native"])[s showNative];else [s openOriginal:@"/home"];}}];[self.settings.navigationController pushViewController:screen animated:YES];}
@@ -423,7 +608,13 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  if(!self.privacy.superview){[window addSubview:self.privacy];[NSLayoutConstraint activateConstraints:@[[self.privacy.topAnchor constraintEqualToAnchor:window.topAnchor],[self.privacy.bottomAnchor constraintEqualToAnchor:window.bottomAnchor],[self.privacy.leadingAnchor constraintEqualToAnchor:window.leadingAnchor],[self.privacy.trailingAnchor constraintEqualToAnchor:window.trailingAnchor]]];}
  [window layoutIfNeeded];
 }
-- (void)background{self.entryPending=YES;[self.autoReply suspend];[self.nativeCard suspend];self.backgroundAt=LabElapsedNow();self.unlockAttempted=NO;self.unlockBusy=NO;self.lockGeneration++;self.unlockApproved=NO;[self.unlockContext invalidate];self.unlockContext=nil;BOOL retained=[self beginAuthBackground];if(retained)[self armAuthBackgroundDeadline];else{LabQRStop(&self->_qrFlow,self.qrFlow.revision,LabQRBackgroundStopReason(&self->_qrFlow,LabElapsedNow()));[self.core close];}[self.core log:@"native.background" fields:@{@"qrPending":@(self.qrTrack!=nil),@"authGraceGranted":@(retained),@"connectionReady":@(self.core.activeConnectionID!=0)}];}
+- (void)background{
+ [self stopResendTimer];
+ // A sheet or an in-flight challenge must never trigger op17 after switching away.
+ if(self.captcha||[self.phoneAttempt challengeActiveAt:LabElapsedNow()]){
+  [self cancelPhoneAttempt];self.busy=NO;[self showError:@"captcha_cancelled"];
+ }
+ self.entryPending=YES;[self.autoReply suspend];[self.nativeCard suspend];self.backgroundAt=LabElapsedNow();self.unlockAttempted=NO;self.unlockBusy=NO;self.lockGeneration++;self.unlockApproved=NO;[self.unlockContext invalidate];self.unlockContext=nil;BOOL retained=[self beginAuthBackground];if(retained)[self armAuthBackgroundDeadline];else{LabQRStop(&self->_qrFlow,self.qrFlow.revision,LabQRBackgroundStopReason(&self->_qrFlow,LabElapsedNow()));[self.core close];}[self.core log:@"native.background" fields:@{@"qrPending":@(self.qrTrack!=nil),@"authGraceGranted":@(retained),@"connectionReady":@(self.core.activeConnectionID!=0)}];}
 - (void)active {
  [self.core setTransportActive:YES];[self endAuthBackground];
  if(self.qrFlow.phase!=LabQRStopped)self.authBackgroundStopCause=nil;
@@ -436,7 +627,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
   else self.privacyUnlock.hidden=self.unlockBusy;
   return;
  }
- self.backgroundAt=0;
+ self.backgroundAt=0;[self updateResendButton];
  if(self.qrFlow.phase==LabQRStopped){
   if(![self.stage isEqual:@"qr_recovery"])[self showQRRecovery];
  }else if(self.qrTrack)[self pollQR];
@@ -491,6 +682,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  }];
 }
 - (void)shutdown {
+ [self stopResendTimer];[self cancelPhoneAttempt];
  [NSNotificationCenter.defaultCenter removeObserver:self];
  self.originalGeneration++;self.lockGeneration++;self.requiresUnlock=YES;self.activePage=nil;
  [self.unlockContext invalidate];[self finishDeleteConsent:NO];[self endAuthBackground];
