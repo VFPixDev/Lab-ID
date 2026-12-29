@@ -65,11 +65,18 @@ UIView *LabLoginQRCard(NSURL *url){
         NSString *type=face?@"Face ID":finger?@"Touch ID":@"Биометрия";
         NSInteger seconds=[prefs[@"lockDelay"]?:@30 integerValue];
         [groups addObject:@{@"title":@"Защита",@"rows":@[
-            @{@"title":type,@"detail":![bio[@"available"] boolValue]?@"Недоступно":[bio[@"tokenSaved"] boolValue]?@"Настроено":@"Проверить",@"icon":face?@"faceid":finger?@"touchid":@"lock.shield",@"key":@"biometry"},
+            @{@"title":type,@"detail":![bio[@"available"] boolValue]?@"Недоступно":[bio[@"tokenSaved"] boolValue]?@"Настроено":@"Настроить",@"icon":face?@"faceid":finger?@"touchid":@"lock.shield",@"key":@"biometry"},
             @{@"title":@"Блокировка",@"detail":seconds==0?@"Сразу":seconds==120?@"Через 2 мин":@"Через 30 с",@"icon":@"lock",@"key":@"lock"}
         ]}];
         BOOL photo=[self.core.photoUntil timeIntervalSinceNow]>0,documents=[self.core.pendingStateUntil timeIntervalSinceNow]>0;
-        if(photo||documents)[groups addObject:@{@"title":@"Госуслуги",@"footer":@"Отмена завершит только ожидание в Lab ID. Ваш Цифровой ID сохранится.",@"rows":@[@{@"title":photo?@"Ожидаем возврат с фото":@"Ожидаем подтверждение",@"detail":@"После завершения вернитесь в Lab ID",@"icon":@"arrow.uturn.backward.circle",@"key":@"open"},@{@"title":@"Отменить ожидание",@"icon":@"xmark.circle",@"key":@"cancel"}]}];
+        if(photo||documents){
+            BOOL checkPhoto=photo&&!self.core.pendingState;
+            NSDictionary *check=checkPhoto?
+                @{@"title":@"Проверить фото",@"detail":@"После подтверждения в Госуслугах",@"icon":@"person.crop.rectangle",@"key":@"photo"}:
+                @{@"title":@"Ожидаем подтверждение",@"detail":@"После завершения вернитесь в Lab ID",@"icon":@"arrow.uturn.backward.circle",@"key":@"open"};
+            [groups addObject:@{@"title":@"Госуслуги",@"footer":@"Отмена завершит только ожидание в Lab ID. Ваш Цифровой ID сохранится.",
+                @"rows":@[check,@{@"title":@"Отменить ожидание",@"icon":@"xmark.circle",@"key":@"cancel"}]}];
+        }
     }
     NSString *version=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]?:@"";
     [groups addObject:@{@"title":@"Поддержка",@"footer":[NSString stringWithFormat:@"Lab ID %@",version],@"rows":@[@{@"title":@"Поделиться отчётом",@"icon":@"square.and.arrow.up",@"key":@"report"}]}];

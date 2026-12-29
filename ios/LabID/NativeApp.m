@@ -9,6 +9,7 @@
 #import "LabPolicy.h"
 #import "LabLoginFlow.h"
 #import "LabPhoneFlow.h"
+#import "LabPhotoReturn.h"
 #import "LabCaptchaController.h"
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
@@ -38,6 +39,14 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 - (void)finishAuth:(NSDictionary *)result error:(NSString *)error;
 @property(nonatomic,copy) NSString *stage,*authToken,*challenge,*qrTrack;
 @property(nonatomic,strong) NSURL *qrLink,*pendingReturnURL;
+@property(nonatomic,strong) NSDate *pendingReturnUntil,*inspectedPhotoUntil;
+@property(nonatomic) BOOL pendingReturnDocuments,returnCallback,returnProbing;
+@property(nonatomic) NSUInteger returnGeneration,photoPageGeneration,interruptedPhotoPage;
+@property(nonatomic,copy) NSString *photoPageStatus,*photoWarning;
+@property(nonatomic,copy) void (^returnStep)(NativeController *);
+- (BOOL)resumeReturn:(BOOL)inspect;
+- (void)finishPhotoWait:(NSDate *)until;
+- (void)observePhoto:(NSString *)status saved:(BOOL)saved;
 @property(nonatomic,strong) NSTimer *qrTimer,*resendTimer;
 @property(nonatomic,strong) UIButton *resendButton;
 - (void)updateResendButton;
@@ -132,15 +141,22 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  container.axis=UILayoutConstraintAxisVertical;container.alignment=UIStackViewAlignmentCenter;
  return container;
 }
+- (void)installWeb:(WKWebViewConfiguration *)c {
+ BOOL hidden=self.web?self.web.hidden:YES;
+ BOOL back=self.edgeBack.enabled;
+ self.web.navigationDelegate=nil;[self.web stopLoading];[self.web removeFromSuperview];
+ self.web=[[WKWebView alloc]initWithFrame:CGRectZero configuration:c];self.web.navigationDelegate=self;self.web.translatesAutoresizingMaskIntoConstraints=NO;self.web.opaque=NO;self.web.backgroundColor=BG();self.web.scrollView.backgroundColor=BG();self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;self.web.hidden=hidden;self.web.allowsBackForwardNavigationGestures=NO;UIRefreshControl *refresh=[UIRefreshControl new];refresh.tintColor=Mint();[refresh addTarget:self action:@selector(refreshOriginal) forControlEvents:UIControlEventValueChanged];self.web.scrollView.refreshControl=refresh;self.web.scrollView.alwaysBounceVertical=YES;[self.view insertSubview:self.web atIndex:0];
+ self.edgeBack=[[UIScreenEdgePanGestureRecognizer alloc]initWithTarget:self action:@selector(edgePan:)];self.edgeBack.edges=UIRectEdgeLeft;self.edgeBack.delegate=self;self.edgeBack.enabled=back;[self.web addGestureRecognizer:self.edgeBack];[self.web.scrollView.panGestureRecognizer requireGestureRecognizerToFail:self.edgeBack];
+ [NSLayoutConstraint activateConstraints:@[[self.web.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.web.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.web.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.web.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]]];
+}
 - (void)viewDidLoad {
  [super viewDidLoad];self.authBackgroundTask=UIBackgroundTaskInvalid;self.core=[LabCore new];self.autoReply=[[LabAutoReply alloc]initWithCore:self.core];self.entryPending=YES;self.view.backgroundColor=BG();self.view.tintColor=Mint();self.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
  WKWebViewConfiguration *c=[WKWebViewConfiguration new];c.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;[c.userContentController addScriptMessageHandler:self name:@"lab"];
  NSString *js=[NSString stringWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"native-bridge" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];[c.userContentController addUserScript:[[WKUserScript alloc]initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
- self.web=[[WKWebView alloc]initWithFrame:CGRectZero configuration:c];self.web.navigationDelegate=self;self.web.translatesAutoresizingMaskIntoConstraints=NO;self.web.opaque=NO;self.web.backgroundColor=BG();self.web.scrollView.backgroundColor=BG();self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;self.web.hidden=YES;self.web.allowsBackForwardNavigationGestures=NO;UIRefreshControl *refresh=[UIRefreshControl new];refresh.tintColor=Mint();[refresh addTarget:self action:@selector(refreshOriginal) forControlEvents:UIControlEventValueChanged];self.web.scrollView.refreshControl=refresh;self.web.scrollView.alwaysBounceVertical=YES;[self.view addSubview:self.web];
- self.edgeBack=[[UIScreenEdgePanGestureRecognizer alloc]initWithTarget:self action:@selector(edgePan:)];self.edgeBack.edges=UIRectEdgeLeft;self.edgeBack.delegate=self;self.edgeBack.enabled=NO;[self.web addGestureRecognizer:self.edgeBack];[self.web.scrollView.panGestureRecognizer requireGestureRecognizerToFail:self.edgeBack];
+ [self installWeb:c];
  self.authScroll=[UIScrollView new];self.authScroll.translatesAutoresizingMaskIntoConstraints=NO;self.authScroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeInteractive;self.authScroll.showsVerticalScrollIndicator=NO;[self.view addSubview:self.authScroll];
  UIView *content=[UIView new];content.translatesAutoresizingMaskIntoConstraints=NO;[self.authScroll addSubview:content];self.form=[UIStackView new];self.form.axis=UILayoutConstraintAxisVertical;self.form.spacing=12;self.form.translatesAutoresizingMaskIntoConstraints=NO;[content addSubview:self.form];
- [NSLayoutConstraint activateConstraints:@[[self.web.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.web.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.web.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.web.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],[self.authScroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.authScroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.authScroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.authScroll.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8],[content.topAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.topAnchor],[content.bottomAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.bottomAnchor],[content.leadingAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.leadingAnchor],[content.trailingAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.trailingAnchor],[content.widthAnchor constraintEqualToAnchor:self.authScroll.frameLayoutGuide.widthAnchor],[content.heightAnchor constraintGreaterThanOrEqualToAnchor:self.authScroll.frameLayoutGuide.heightAnchor],[self.form.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],[self.form.topAnchor constraintGreaterThanOrEqualToAnchor:content.topAnchor constant:28],[self.form.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-28],[self.form.leadingAnchor constraintGreaterThanOrEqualToAnchor:content.leadingAnchor constant:20],[self.form.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-20],[self.form.widthAnchor constraintLessThanOrEqualToConstant:440]]];
+ [NSLayoutConstraint activateConstraints:@[[self.authScroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.authScroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.authScroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.authScroll.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8],[content.topAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.topAnchor],[content.bottomAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.bottomAnchor],[content.leadingAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.leadingAnchor],[content.trailingAnchor constraintEqualToAnchor:self.authScroll.contentLayoutGuide.trailingAnchor],[content.widthAnchor constraintEqualToAnchor:self.authScroll.frameLayoutGuide.widthAnchor],[content.heightAnchor constraintGreaterThanOrEqualToAnchor:self.authScroll.frameLayoutGuide.heightAnchor],[self.form.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],[self.form.topAnchor constraintGreaterThanOrEqualToAnchor:content.topAnchor constant:28],[self.form.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-28],[self.form.leadingAnchor constraintGreaterThanOrEqualToAnchor:content.leadingAnchor constant:20],[self.form.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-20],[self.form.widthAnchor constraintLessThanOrEqualToConstant:440]]];
  self.authTop=[self.form.topAnchor constraintEqualToAnchor:content.topAnchor constant:28];
  self.authTop.priority=UILayoutPriorityDefaultHigh;self.authTop.active=YES;
  NSLayoutConstraint *contentHeight=[content.heightAnchor constraintEqualToAnchor:self.authScroll.frameLayoutGuide.heightAnchor];contentHeight.priority=UILayoutPriorityDefaultLow;contentHeight.active=YES;NSLayoutConstraint *scrollBottom=[self.authScroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor];scrollBottom.priority=999;scrollBottom.active=YES;NSLayoutConstraint *formWidth=[self.form.widthAnchor constraintEqualToAnchor:content.widthAnchor constant:-40];formWidth.priority=999;formWidth.active=YES;
@@ -444,7 +460,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 - (void)options:(NSString *)kind{__weak typeof(self) weak=self;LabOptionsController *screen=[[LabOptionsController alloc]initWithCore:self.core autoReply:self.autoReply kind:kind changed:^{NativeController *s=weak;[s.settings refresh];if([kind isEqual:@"display"]){if([s.core.preferences[@"display"]isEqual:@"native"])[s showNative];else [s openOriginal:@"/home"];}}];[self.settings.navigationController pushViewController:screen animated:YES];}
 - (void)hideNative{if(self.nativeCard.parentViewController){[self.nativeCard suspend];[self.nativeCard willMoveToParentViewController:nil];[self.nativeCard.view removeFromSuperview];[self.nativeCard removeFromParentViewController];}}
 - (void)showNative{
- if(![self.core hasLogin]||self.requiresUnlock)return;
+ if(![self.core hasLogin]||self.requiresUnlock||self.returnGeneration)return;
  if([self.web.URL.host isEqual:@"digital-id.max.ru"]){NSUInteger generation=++self.originalGeneration;self.pendingDocument=nil;[self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];[self.web callAsyncJavaScript:@"if(window.__labFlushStorage)await window.__labFlushStorage();return true;" arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result,NSError *error){if(generation!=self.originalGeneration||self.requiresUnlock)return;if(error){[self.core log:@"native.web_storage_failed" fields:@{@"stage":@"native_switch"}];[self showError:@"storage_failed"];return;}[self.core cancelBiometry];self.activePage=NSUUID.UUID.UUIDString;[self.web stopLoading];[self.web loadHTMLString:@"" baseURL:nil];[self showNativeReady];}];}else[self showNativeReady];
 }
 - (void)showNativeReady{if(![self.core hasLogin]||self.requiresUnlock)return;self.originalGeneration++;self.pendingDocument=nil;[self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];self.temporaryOriginal=NO;self.web.hidden=YES;self.authScroll.hidden=YES;[self.loading stopAnimating];self.form.hidden=YES;self.canGoBack=NO;self.edgeBack.enabled=NO;self.view.backgroundColor=BG();if(!self.nativeCard){__weak typeof(self) weak=self;self.nativeCard=[[LabNativeIDController alloc]initWithCore:self.core openOriginal:^(NSString *path){[weak openOriginal:path];}];self.nativeCard.launched=^{[weak checkEntry];};self.nativeCard.createPhoto=^{[weak external:[NSURL URLWithString:@"gosuslugi://trustedphoto/create"]];};}if(!self.nativeCard.parentViewController){[self addChildViewController:self.nativeCard];self.nativeCard.view.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:self.nativeCard.view];[NSLayoutConstraint activateConstraints:@[[self.nativeCard.view.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[self.nativeCard.view.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],[self.nativeCard.view.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.nativeCard.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]]];[self.nativeCard didMoveToParentViewController:self];
@@ -452,7 +468,14 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
   // appearance callback. The card coalesces this with viewDidAppear.
   if(self.view.window&&self.tabBarController.selectedIndex==0)[self.nativeCard refresh];
  }}
-- (void)openID{if([self.core.preferences[@"display"]isEqual:@"native"])[self showNative];else[self openOriginal:@"/home"];}
+- (void)checkPhoto {
+ if(![self returnUnlocked]||self.returnGeneration)return;
+ self.inspectedPhotoUntil=nil;
+ if(![self resumeReturn:YES])[self.settings refresh];
+}
+- (void)openID{
+ if(self.returnGeneration)return;
+ if([self.core.preferences[@"display"]isEqual:@"native"])[self showNative];else[self openOriginal:@"/home"];}
 - (void)configureOfficialScripts{
  [self finishDeleteConsent:NO];
  NSMutableDictionary *seed=[NSMutableDictionary dictionary];NSDictionary *web=self.core.record[@"storage"][@"web"];
@@ -463,12 +486,18 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  WKUserContentController *controller=self.web.configuration.userContentController;[controller removeAllUserScripts];[controller addUserScript:[[WKUserScript alloc]initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
 }
 - (void)loadOfficial:(NSURL *)url generation:(NSUInteger)generation{
- void(^load)(void)=^{if(generation!=self.originalGeneration)return;[self configureOfficialScripts];[self.web loadRequest:[NSURLRequest requestWithURL:url]];};
+ void(^load)(void)=^{if(generation!=self.originalGeneration)return;[self configureOfficialScripts];
+  if(self.photoPageGeneration==generation&&self.web.URL)[self installWeb:self.web.configuration];
+  [self.web loadRequest:[NSURLRequest requestWithURL:url]];};
  if([self.web.URL.host isEqual:@"digital-id.max.ru"]){[self.web callAsyncJavaScript:@"if(window.__labFlushStorage)await window.__labFlushStorage();return true;" arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result,NSError *error){if(generation!=self.originalGeneration)return;if(error){[self.core log:@"native.web_storage_failed" fields:@{@"stage":@"flush"}];[self showError:@"storage_failed"];return;}load();}];}else load();
 }
 - (void)refreshOriginal{[self.web.scrollView.refreshControl endRefreshing];if(!self.requiresUnlock)[self openOriginal:self.currentOriginalPath?:@"/home"];}
 - (void)openOriginal:(NSString *)path{
- if(self.requiresUnlock)return;if(self.nativeCard.parentViewController||!self.web.hidden)[self.core cancelBiometry];[self finishDeleteConsent:NO];self.currentOriginalPath=path;NSUInteger generation=++self.originalGeneration;self.pendingDocument=[@{@"/documents":@"documents",@"/document/passport/self":@"passport",@"/document/snils/self":@"snils",@"/document/oms/self":@"oms"}objectForKey:path];[self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];[self hideNative];
+ if(self.requiresUnlock||self.returnGeneration)return;if(self.nativeCard.parentViewController||!self.web.hidden)[self.core cancelBiometry];[self finishDeleteConsent:NO];self.currentOriginalPath=path;
+ BOOL refreshPhoto=self.photoPageGeneration&&self.photoPageGeneration==self.originalGeneration&&[path isEqual:@"/home"];
+ NSUInteger generation=++self.originalGeneration;
+ if(refreshPhoto){self.photoPageGeneration=generation;self.photoPageStatus=nil;[self clearPhotoWarning];}
+ self.pendingDocument=[@{@"/documents":@"documents",@"/document/passport/self":@"passport",@"/document/snils/self":@"snils",@"/document/oms/self":@"oms"}objectForKey:path];[self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];[self hideNative];
  if([self.core hasLogin]&&self.web.hidden)[self loginForm:@"restore"];self.status.text=@"Открываем Цифровой ID…";
  [self.core launch:LabDocumentStart(path) reply:^(id url,NSString *error){if(generation!=self.originalGeneration)return;if(error){[self showError:error];return;}
   self.temporaryOriginal=[self.core.preferences[@"display"]isEqual:@"native"];self.web.hidden=NO;[self.loading stopAnimating];self.form.hidden=YES;self.authScroll.hidden=YES;self.canGoBack=NO;self.edgeBack.enabled=self.temporaryOriginal;[self loadOfficial:url generation:generation];[self checkEntry];
@@ -537,12 +566,19 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message{WKSecurityOrigin *origin=message.frameInfo.securityOrigin;if(!message.frameInfo.isMainFrame||![origin.protocol isEqual:@"https"]||![origin.host isEqual:@"digital-id.max.ru"]||(origin.port!=0&&origin.port!=443))return;id body=message.body;if(![body isKindOfClass:NSDictionary.class]||![body[@"id"]isKindOfClass:NSNumber.class]||![body[@"args"]isKindOfClass:NSDictionary.class])return;NSNumber *identifier=body[@"id"];NSString *page=body[@"page"];if(![page isKindOfClass:NSString.class]||page.length!=36||![page isEqual:self.activePage]||message.webView!=self.web)return;NSDictionary *args=body[@"args"];if([body[@"action"]isEqual:@"cancelRequest"]){if([args[@"id"]isKindOfClass:NSNumber.class]&&[args[@"id"]isEqual:self.deleteConsentID]&&[page isEqual:self.deleteConsentPage])[self finishDeleteConsent:NO];return;}if(self.requiresUnlock||self.needsInitialUnlock||self.backgroundAt||self.web.hidden||![self.core hasLogin]){
   [self respond:identifier page:page value:nil error:@"login_required"];return;
  }
- if([body[@"action"]isEqual:@"localStorage"]){if(![args[@"key"]isKindOfClass:NSString.class]||!(args[@"value"]==NSNull.null||[args[@"value"]isKindOfClass:NSString.class]))return;[self.core storage:@"WebAppLocalStorageSaveKey" args:args reply:^(id v,NSString *e){[self respond:identifier page:page value:v error:e];if(e){[self.core log:@"native.web_storage_failed" fields:@{@"stage":@"save"}];[self showError:@"storage_failed"];}}];return;}
+ if([body[@"action"]isEqual:@"localStorage"]){if(![args[@"key"]isKindOfClass:NSString.class]||!(args[@"value"]==NSNull.null||[args[@"value"]isKindOfClass:NSString.class]))return;[self.core storage:@"WebAppLocalStorageSaveKey" args:args reply:^(id v,NSString *e){[self respond:identifier page:page value:v error:e];if(!e&&[args[@"key"]isEqual:@"photo::digitalId"]&&args[@"value"]!=NSNull.null)[self observePhoto:nil saved:YES];if(e){[self.core log:@"native.web_storage_failed" fields:@{@"stage":@"save"}];[self showError:@"storage_failed"];}}];return;}
+ if(self.returnGeneration){[self respond:identifier page:page value:nil error:@"operation_busy"];return;}
  if([body[@"action"]isEqual:@"navigation"]){if(self.pendingDocument&&[args[@"destination"]isEqual:self.pendingDocument]&&[@[@"opened",@"unavailable"]containsObject:args[@"status"]]){self.pendingDocument=nil;[self.core log:@"native.document_navigation" fields:@{@"status":args[@"status"],@"destination":args[@"destination"]}];if([args[@"status"]isEqual:@"unavailable"])[self toast:@"Открыта главная страница ID. Выберите документы на ней."];}return;}
+ NSUInteger requestGeneration=self.originalGeneration;
  LabReply done=^(id v,NSString *e){
   if(![self.activePage isEqual:page])return;
   if(self.requiresUnlock||self.backgroundAt||self.web.hidden||![self.core hasLogin]){
    [self respond:identifier page:page value:nil error:@"login_required"];return;
+  }
+  if(requestGeneration==self.originalGeneration&&self.photoPageGeneration&&self.photoPageGeneration==self.originalGeneration&&
+     [body[@"action"]isEqual:@"http"]&&[args[@"method"]isEqual:@"POST"]&&
+     [[NSURL URLWithString:args[@"url"]].path isEqual:@"/digital-id-verify-photo"]){
+   [self observePhoto:LabPhotoStatus(e?nil:v) saved:NO];
   }
   [self respond:identifier page:page value:v error:e];
  };if([body[@"action"]isEqual:@"http"]){if(![args[@"url"]isKindOfClass:NSString.class]||![args[@"method"]isKindOfClass:NSString.class])return;NSString *data=args[@"body"]==NSNull.null?nil:args[@"body"];if(data&&![data isKindOfClass:NSString.class]){done(nil,@"invalid_body");return;}if(!LabAllowedAPI(args[@"url"])){done(nil,@"upstream_address_denied");return;}if(LabProfileDeleteNeedsConfirmation(args[@"url"],args[@"method"])){
@@ -550,11 +586,20 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  }else if([args[@"method"]isEqual:@"DELETE"])done(nil,@"upstream_address_denied");else [self.core api:[NSURL URLWithString:args[@"url"]] method:args[@"method"] body:data reply:done];return;}if(![body[@"action"]isEqual:@"bridge"])return;NSString *type=args[@"type"];NSDictionary *a=args[@"args"];if(![type isKindOfClass:NSString.class]||![a isKindOfClass:NSDictionary.class])return;
  if([@[@"WebAppBiometryGetInfo",@"WebAppBiometryRequestAccess",@"WebAppBiometryRequestAuth",@"WebAppBiometryUpdateToken"]containsObject:type]){
   if(self.tabBarController.selectedIndex!=0||!self.web.window||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){
+   [self.core log:@"native.biometry_blocked" fields:@{@"status":@"not_visible"}];
    done(nil,@"biometry_denied");return;
   }
   [self.core biometry:type args:a reply:done];return;
  }if([@[@"WebAppSecureStorageGetKey",@"WebAppSecureStorageSaveKey",@"WebAppSecureStorageClear",@"WebAppDeviceStorageGetKey",@"WebAppDeviceStorageSaveKey",@"WebAppDeviceStorageClear"]containsObject:type]){[self.core storage:type args:a reply:done];return;}if([type isEqual:@"WebAppOpenLink"]||[type isEqual:@"WebAppOpenMaxLink"]){if([a[@"url"]isKindOfClass:NSString.class])[self external:[NSURL URLWithString:a[@"url"]]];done(@{},nil);return;}if([type isEqual:@"WebAppSetupBackButton"]){self.canGoBack=[a[@"isVisible"]isKindOfClass:NSNumber.class]&&[a[@"isVisible"]boolValue];self.edgeBack.enabled=self.canGoBack||self.temporaryOriginal;self.web.accessibilityCustomActions=(self.canGoBack||self.temporaryOriginal)?@[[[UIAccessibilityCustomAction alloc]initWithName:@"Назад" target:self selector:@selector(accessibilityBack)]]:@[];done(@{},nil);return;}if([type isEqual:@"WebAppClose"]){done(@{},nil);return;}if([type isEqual:@"WebAppGetLaunchContext"]){done(@{@"entryPoint":@"default"},nil);return;}if([type isEqual:@"WebAppRequestPhone"]){[self.core connect:^(id v,NSString *e){if(e)done(nil,e);else[self.core request:106 payload:@{@"botId":@8250447} reply:done];}];return;}if([type isEqual:@"WebAppNfcGetInfo"]){done(@{@"available":@NO,@"enabled":@NO,@"accessRevoked":@NO},nil);return;}if([type isEqual:@"WebAppSetupSwipesBehavior"]){done(@{@"allowVerticalSwipes":@([a[@"allowVerticalSwipes"]isKindOfClass:NSNumber.class]&&[a[@"allowVerticalSwipes"]boolValue])},nil);return;}if([type hasPrefix:@"WebAppHapticFeedback"]){[[UISelectionFeedbackGenerator new]selectionChanged];done(@{},nil);return;}done(@{@"error":@{@"code":@"client.unsupported_method.unsupported_method"}},nil);}
-- (void)external:(NSURL *)url{if(self.requiresUnlock||self.backgroundAt||self.tabBarController.selectedIndex!=0||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;if([url.absoluteString isEqual:@"gosuslugi://trustedphoto/create"]){if(![self.core beginPhoto]){[self showError:@"storage_failed"];return;}[UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success){if(!success)[self showError:@"gosuslugi_unavailable"];}];return;}if([url.absoluteString isEqual:@"https://www.gosuslugi.ru/help/mobile"]&&[self.core.photoUntil timeIntervalSinceNow]>0)return;NSURLComponents *u=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];NSString *host=u.host.lowercaseString;BOOL allowed=[host isEqual:@"gosuslugi.ru"]||[host hasSuffix:@".gosuslugi.ru"]||[host isEqual:@"max.ru"]||[host isEqual:@"ext-service.oneme.ru"];if(![u.scheme isEqual:@"https"]||!allowed||u.user||u.password||u.port){[self showError:@"external_link_denied"];return;}[UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];}
+- (void)external:(NSURL *)url{if(self.requiresUnlock||self.backgroundAt||self.tabBarController.selectedIndex!=0||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;if([url.absoluteString isEqual:@"gosuslugi://trustedphoto/create"]){
+ if(self.returnGeneration)return;
+ if(![self.core beginPhoto]){[self showError:@"storage_failed"];return;}
+ [self clearPhotoWarning];NSDate *until=self.core.photoUntil;self.photoPageGeneration=0;
+ [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success){
+  if(!success&&[self.core.photoUntil isEqual:until]){
+   [self finishPhotoWait:until];[self showError:@"gosuslugi_unavailable"];
+  }
+ }];return;}if([url.absoluteString isEqual:@"https://www.gosuslugi.ru/help/mobile"]&&[self.core.photoUntil timeIntervalSinceNow]>0)return;NSURLComponents *u=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];NSString *host=u.host.lowercaseString;BOOL allowed=[host isEqual:@"gosuslugi.ru"]||[host hasSuffix:@".gosuslugi.ru"]||[host isEqual:@"max.ru"]||[host isEqual:@"ext-service.oneme.ru"];if(![u.scheme isEqual:@"https"]||!allowed||u.user||u.password||u.port){[self showError:@"external_link_denied"];return;}[UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];}
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler{NSURLComponents *u=[NSURLComponents componentsWithURL:action.request.URL resolvingAgainstBaseURL:NO];if([u.scheme isEqual:@"https"]&&[u.host isEqual:@"digital-id.max.ru"]&&!u.user&&!u.password&&!u.port){decisionHandler(WKNavigationActionPolicyAllow);return;}decisionHandler(WKNavigationActionPolicyCancel);if(action.navigationType==WKNavigationTypeLinkActivated)[self external:action.request.URL];}
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)navigationResponse decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler{
  if(navigationResponse.isForMainFrame&&[navigationResponse.response isKindOfClass:NSHTTPURLResponse.class]){NSInteger status=[(NSHTTPURLResponse *)navigationResponse.response statusCode];if(status>=400){[self.core log:@"native.id_page_failed" fields:@{@"httpStatus":@(status)}];decisionHandler(WKNavigationResponsePolicyCancel);if(!self.web.hidden&&!self.nativeCard.parentViewController){[self loginForm:@"restore"];[self showError:@"id_page_unavailable"];}return;}}
@@ -562,10 +607,246 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 }
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation{if(self.pendingDocument)[self.web evaluateJavaScript:[NSString stringWithFormat:@"window.__labOpenDocument?.(%@)",LabJSON(self.pendingDocument)] completionHandler:nil];}
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error{if(error.code!=NSURLErrorCancelled&&!self.web.hidden&&!self.nativeCard.parentViewController){[self loginForm:@"restore"];[self showError:@"network_failed"];}}
-- (void)receiveURL:(NSURL *)url{if(!url||url.absoluteString.length>4*1024*1024){[self.core log:@"native.return_shape" fields:LabLinkShape(url)];[self showError:@"invalid_callback"];return;}if([self.core hasLogin]&&((self.backgroundAt&&LabLockRequired(self.backgroundAt,LabElapsedNow(),[self lockDelay]))||self.needsInitialUnlock||self.requiresUnlock)){self.pendingReturnURL=url;[self.core log:@"native.return_deferred" fields:LabLinkShape(url)];return;}[self.core cancelBiometry];self.tabBarController.selectedIndex=0;[self.core callback:url reply:^(id target,NSString *e){if(target){self.currentOriginalPath=@"/home";[self hideNative];self.temporaryOriginal=[self.core.preferences[@"display"]isEqual:@"native"];self.edgeBack.enabled=YES;self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];self.web.hidden=NO;[self.loading stopAnimating];self.form.hidden=YES;self.authScroll.hidden=YES;self.originalGeneration++;self.pendingDocument=nil;[self loadOfficial:target generation:self.originalGeneration];}if(e)[self showError:e];}];}
+- (BOOL)returnUnlocked {
+ return !self.needsInitialUnlock&&!self.requiresUnlock&&!self.backgroundAt&&[self.core hasLogin]&&
+        UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
+}
+- (BOOL)documentsPending {
+ return self.core.pendingState!=nil||self.core.record[@"esiaState"]!=nil;
+}
+- (BOOL)hasLocalPhoto {
+ id photo=LabStoredValue(self.core.record[@"storage"][@"web"][@"photo::digitalId"]);
+ if(![photo isKindOfClass:NSString.class]||![photo length]||[photo length]>=3*1024*1024)return NO;
+ NSRange prefix=[photo rangeOfString:@"base64,"];
+ if(prefix.location!=NSNotFound)photo=[photo substringFromIndex:NSMaxRange(prefix)];
+ NSData *bytes=[[NSData alloc]initWithBase64EncodedString:photo options:0];
+ return bytes.length&&[UIImage imageWithData:bytes]!=nil;
+}
+- (void)finishPhotoWait:(NSDate *)until {
+ // cancelExternal removes both intents. Never touch a document flow, another
+ // photo request or a callback already consumed by LabCore.
+ if(!until||![self.core.photoUntil isEqual:until]||[self documentsPending])return;
+ BOOL saved=[self.core cancelExternal];
+ [self.core log:@"native.photo_wait_closed" fields:@{@"saved":@(saved)}];
+ [self.settings refresh];
+}
+- (void)clearPhotoWarning {
+ if([self.settings.lastError isEqual:self.photoWarning]){
+  self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;
+  [(LabShellController *)self.tabBarController refreshTabs];[self.notice removeFromSuperview];
+ }
+ self.photoWarning=nil;
+}
+- (void)showPhotoWarning:(NSString *)message {
+ self.photoWarning=message;self.settings.lastError=message;
+ self.settings.navigationController.tabBarItem.badgeValue=@"!";
+ [(LabShellController *)self.tabBarController refreshTabs];
+ if(!self.form.hidden){
+  self.status.text=message;[self.loading stopAnimating];self.submit.hidden=NO;
+  [self.submit setTitle:@"Открыть ID" forState:UIControlStateNormal];
+ }
+ // A suspended operation can complete synchronously inside finishUnlock.
+ // Announce after the privacy cover has actually been removed.
+ dispatch_async(dispatch_get_main_queue(),^{
+  if(![self returnUnlocked]||![self.photoWarning isEqual:message])return;
+  if(self.form.hidden)[self toast:message];
+  else UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,message);
+ });
+}
+- (void)observePhoto:(NSString *)status saved:(BOOL)saved {
+ if(!self.photoPageGeneration||self.photoPageGeneration!=self.originalGeneration)return;
+ if(status)self.photoPageStatus=status;
+ BOOL local=[self hasLocalPhoto];
+ [self.core log:@"native.photo_result" fields:@{@"stage":saved?@"storage":@"official",
+   @"status":self.photoPageStatus?:@"unknown",@"local":@(local)}];
+ if(status&&!LabPhotoCanContinue(status,local)){
+  [self showPhotoWarning:[self.core.photoUntil timeIntervalSinceNow]>0?
+    @"Фото пока не подтверждено. В настройках выберите «Проверить фото».":
+    @"Фото пока не подтверждено. Потяните страницу ID вниз, чтобы обновить её."];
+ }else if(LabPhotoCanContinue(self.photoPageStatus,local))[self clearPhotoWarning];
+ // A photo_created response starts the official PIN/upgrade flow. Only the
+ // original page may persist the photo. Never copy a probe response into ID.
+ if((saved||[self.photoPageStatus isEqual:@"valid"])&&
+    LabPhotoCanFinish(self.photoPageStatus,local,self.inspectedPhotoUntil,self.core.photoUntil,
+                      [self documentsPending],NSDate.date)){
+  [self finishPhotoWait:self.inspectedPhotoUntil];
+ }
+}
+- (void)clearReturn {
+ [self clearPhotoWarning];self.returnGeneration=0;self.returnStep=nil;self.returnCallback=NO;self.returnProbing=NO;
+ self.pendingReturnURL=nil;self.pendingReturnUntil=nil;
+ self.inspectedPhotoUntil=nil;self.photoPageGeneration=0;self.interruptedPhotoPage=0;self.photoPageStatus=nil;
+}
+- (void)advanceReturn:(NSUInteger)generation step:(void (^)(NativeController *))step {
+ if(!generation||self.returnGeneration!=generation)return;
+ if(self.originalGeneration!=generation||![self.core hasLogin]){
+  self.returnGeneration=0;self.returnStep=nil;
+  [self.core log:@"native.return_ignored" fields:@{@"reason":@"stale"}];
+  return;
+ }
+ // A late system URL wins over a plain op160 launch. Wait for that launch
+ // before starting another so it cannot overwrite the callback's signed data.
+ if(!self.returnCallback&&self.pendingReturnURL){
+  self.returnGeneration=0;self.returnStep=nil;[self resumeReturn:NO];return;
+ }
+ if(![self returnUnlocked]){self.returnStep=step;return;}
+ self.returnStep=nil;
+ if(!self.returnCallback&&!LabReturnMatches(NO,self.inspectedPhotoUntil,[self documentsPending],
+                                           self.core.photoUntil,NSDate.date)){
+  self.returnGeneration=0;
+  [self.core log:@"native.return_ignored" fields:@{@"reason":@"expired_or_cancelled"}];
+  if(self.web.hidden)[self openID];
+  return;
+ }
+ step(self);
+}
+- (void)returnFailed:(NSString *)error message:(NSString *)message {
+ self.returnGeneration=0;
+ if(error){[self showError:error];return;}
+ if(self.web.hidden&&[self.core.preferences[@"display"]isEqual:@"native"])[self showNative];
+ [self showPhotoWarning:message];
+ [self checkEntry];
+}
+- (void)presentReturn:(NSURL *)target error:(NSString *)error photo:(BOOL)photo generation:(NSUInteger)generation {
+ if(!target){[self returnFailed:error?:@"network_failed" message:nil];return;}
+ // Changing only #WebAppData can be a same-document navigation in WebKit.
+ // Flush the old page, then boot a fresh document using the same ephemeral
+ // data store and the latest encrypted seed. A new nonce retires old replies.
+ void (^present)(NativeController *)=^(NativeController *owner){
+  if(![target isEqual:owner.core.lastLaunch]){[owner returnFailed:@"operation_busy" message:nil];return;}
+  owner.returnGeneration=0;owner.currentOriginalPath=@"/home";
+  owner.temporaryOriginal=[owner.core.preferences[@"display"]isEqual:@"native"];
+  owner.photoPageGeneration=photo&&!error?generation:0;owner.photoPageStatus=nil;
+  owner.settings.lastError=nil;owner.settings.navigationController.tabBarItem.badgeValue=nil;
+  [(LabShellController *)owner.tabBarController refreshTabs];
+  [owner configureOfficialScripts];
+  if(owner.web.URL)[owner installWeb:owner.web.configuration];
+  owner.canGoBack=NO;owner.edgeBack.enabled=owner.temporaryOriginal;
+  owner.web.hidden=NO;[owner.loading stopAnimating];owner.form.hidden=YES;owner.authScroll.hidden=YES;
+  [owner.web loadRequest:[NSURLRequest requestWithURL:target]];
+  [owner.core log:@"native.return_page" fields:@{@"photo":@(photo),@"businessError":@(error!=nil)}];
+  if(error)[owner showError:error];else [owner checkEntry];
+ };
+ if(![self.web.URL.host isEqual:@"digital-id.max.ru"]){present(self);return;}
+ [self.web callAsyncJavaScript:@"if(window.__labFlushStorage)await window.__labFlushStorage();return true;"
+     arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result,NSError *failure){
+  [self advanceReturn:generation step:^(NativeController *owner){
+   if(failure){[owner returnFailed:@"storage_failed" message:nil];return;}
+   present(owner);
+  }];
+ }];
+}
+- (void)inspectPhoto:(NSURL *)target generation:(NSUInteger)generation {
+ NSString *device=self.core.record[@"deviceId"];
+ if(![device isKindOfClass:NSString.class]||!device.length){[self returnFailed:@"storage_failed" message:nil];return;}
+ // No callback was delivered. This read-only check omits photo_hash. It is
+ // not a substitute for op105 and must never create a profile or set a PIN.
+ self.returnProbing=YES;
+ [self.core api:[NSURL URLWithString:@"https://ext-api.max.ru/digital-id-verify-photo"]
+         method:@"POST" body:LabJSON(@{@"device_id":device}) reply:^(id value,NSString *failure){
+  if(generation!=self.returnGeneration)return;
+  self.returnProbing=NO;
+  NSString *status=LabPhotoStatus(failure?nil:value);
+  [self advanceReturn:generation step:^(NativeController *owner){
+   BOOL local=[owner hasLocalPhoto];
+   [owner.core log:@"native.photo_result" fields:@{@"stage":@"foreground",@"status":status,@"local":@(local)}];
+   if(LabPhotoCanContinue(status,local)){
+    [owner presentReturn:target error:nil photo:YES generation:generation];return;
+   }
+   NSString *message=[@[@"lite_valid",@"not_found"]containsObject:status]?
+    @"MAX пока не передал фото. В настройках выберите «Проверить фото».":
+    @"Фото не подтверждено. В настройках выберите «Проверить фото».";
+   [owner returnFailed:failure message:message];
+  }];
+ }];
+}
+- (BOOL)resumeReturn:(BOOL)inspect {
+ if(![self.core hasLogin])return NO;
+ LabReturnAction action=LabPlanReturn([self returnUnlocked],self.returnGeneration!=0,self.pendingReturnURL!=nil,
+   inspect,[self documentsPending],self.core.photoUntil,self.inspectedPhotoUntil,NSDate.date);
+ if(action==LabReturnNone){
+  // If the app was suspended while the new document was still booting,
+  // refresh the page once. Never replay a URL or interrupt an observed PIN flow.
+  BOOL reload=self.interruptedPhotoPage&&self.interruptedPhotoPage==self.originalGeneration&&
+     self.photoPageGeneration==self.originalGeneration&&!self.photoPageStatus&&![self documentsPending]&&
+     self.tabBarController.selectedIndex==0&&!self.web.hidden&&[self returnUnlocked];
+  self.interruptedPhotoPage=0;
+  if(reload){[self.core log:@"native.photo_boot_resumed" fields:@{}];[self openOriginal:@"/home"];}
+  return reload;
+ }
+ if(action==LabReturnWait){
+  if(self.returnStep&&[self returnUnlocked])[self advanceReturn:self.returnGeneration step:self.returnStep];
+  return YES;
+ }
+ BOOL callback=action==LabReturnCallback,photo=![self documentsPending];
+ NSURL *url=self.pendingReturnURL;
+ if(callback){
+  self.pendingReturnURL=nil;
+  NSDate *until=photo?self.core.photoUntil:self.core.pendingStateUntil;
+  BOOL same=LabReturnMatches(self.pendingReturnDocuments,self.pendingReturnUntil,!photo,until,NSDate.date);
+  self.pendingReturnUntil=nil;
+  if(!same){[self showError:photo?@"native_photo_not_started":@"callback_state_mismatch"];return NO;}
+ }
+ [self clearPhotoWarning];self.returnCallback=callback;self.authNeedsOpenID=NO;
+ if(photo)self.inspectedPhotoUntil=self.core.photoUntil;
+ NSUInteger generation=++self.originalGeneration;self.returnGeneration=generation;
+ [self.core log:@"native.return_begin" fields:@{@"kind":photo?@"photo":@"documents",@"callback":@(callback)}];
+ [self finishDeleteConsent:NO];self.pendingDocument=nil;
+ [self.web evaluateJavaScript:@"window.__labCancelDocuments?.()" completionHandler:nil];
+ [self hideNative];self.tabBarController.selectedIndex=0;
+ if(self.web.hidden){[self loginForm:@"restore"];if(photo)self.status.text=@"Проверяем фото в MAX…";}
+ LabReply launched=^(id target,NSString *error){
+  [self advanceReturn:generation step:^(NativeController *owner){
+   if(callback||error||!target)[owner presentReturn:target error:error photo:photo generation:generation];
+   else [owner inspectPhoto:target generation:generation];
+  }];
+ };
+ if(callback)[self.core callback:url reply:launched];
+ else [self.core launch:nil reply:launched];
+ return YES;
+}
+- (void)receiveURL:(NSURL *)url {
+ BOOL documents=[self documentsPending];
+ if(!url||url.absoluteString.length>4*1024*1024||
+    (!LabCallback(url,documents)&&(documents||!LabAppLink(url)))){
+  [self.core log:@"native.return_shape" fields:LabLinkShape(url)];[self showError:@"invalid_callback"];return;
+ }
+ if(![self.core hasLogin]){[self showError:@"login_required"];return;}
+ if(self.pendingReturnURL||(self.returnGeneration&&self.returnCallback)){
+  [self.core log:@"native.return_ignored" fields:@{@"reason":@"already_pending"}];return;
+ }
+ self.pendingReturnURL=url;self.pendingReturnDocuments=documents;
+ self.pendingReturnUntil=documents?self.core.pendingStateUntil:self.core.photoUntil;
+ // The read-only HTTP probe has already finished op160. It is safe to
+ // supersede that probe immediately, including while the scene is inactive.
+ if(self.returnProbing){self.returnProbing=NO;self.returnGeneration=0;}
+ if(![self returnUnlocked]||self.returnGeneration){
+  [self.core log:@"native.return_deferred" fields:LabLinkShape(url)];return;
+ }
+ [self.core cancelBiometry];[self resumeReturn:NO];
+}
 - (void)menu{[self.notice removeFromSuperview];self.tabBarController.selectedIndex=1;[self.settings refresh];}
-- (void)checkBiometry{[self.core biometry:@"WebAppBiometryRequestAccess" args:@{} reply:^(id v,NSString *e){if(e)[self showError:e];else{[self.settings refresh];[self notify:@"Биометрия проверена на этом устройстве."];} }];}
-- (void)logoutPrompt{UIAlertController *confirm=[UIAlertController alertControllerWithTitle:@"Выйти из Lab ID?" message:@"Локальный вход и защищённые данные будут удалены. Ваш Цифровой ID в MAX сохранится." preferredStyle:UIAlertControllerStyleAlert];[confirm addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];[confirm addAction:[UIAlertAction actionWithTitle:@"Выйти" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){if(self.requiresUnlock||![self.core logout]){[self showError:@"storage_failed"];return;}[self.autoReply suspend];[self hideNative];self.nativeCard=nil;self.pendingReturnURL=nil;self.entryPending=YES;self.originalGeneration++;self.pendingDocument=nil;[self configureOfficialScripts];[self.web loadHTMLString:@"" baseURL:nil];self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];self.tabBarController.selectedIndex=0;[self resetLogin];[self.settings refresh];}]];[[self presenter]presentViewController:confirm animated:YES completion:nil];}
+- (void)checkBiometry {
+ NSDictionary *info=[self.core biometryInfo];
+ if(![info[@"available"]boolValue]){
+  [self notify:@"Биометрия недоступна. Проверьте настройки устройства и разрешения Lab ID."];return;
+ }
+ if(![info[@"tokenSaved"]boolValue]){
+  if(self.returnGeneration||[self documentsPending]||[self.core.photoUntil timeIntervalSinceNow]>0){
+   [self notify:@"Сначала завершите возврат из Госуслуг."];return;
+  }
+  if(![self.core.preferences[@"display"]isEqual:@"native"]){
+   [self notify:@"Настройте биометрию в оригинальном ID или выберите вид Lab ID и включите её при вводе ПИН."];return;
+  }
+  // Start from the security check even if a one-time QR was already open.
+  [self hideNative];self.tabBarController.selectedIndex=0;[self showNative];return;
+ }
+ [self.core biometry:@"WebAppBiometryRequestAccess" args:@{} reply:^(id value,NSString *error){
+  if(error)[self showError:error];
+  else{[self.settings refresh];[self notify:@"Биометрия проверена на этом устройстве."];}
+ }];
+}
+- (void)logoutPrompt{UIAlertController *confirm=[UIAlertController alertControllerWithTitle:@"Выйти из Lab ID?" message:@"Локальный вход и защищённые данные будут удалены. Ваш Цифровой ID в MAX сохранится." preferredStyle:UIAlertControllerStyleAlert];[confirm addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];[confirm addAction:[UIAlertAction actionWithTitle:@"Выйти" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){if(self.requiresUnlock||![self.core logout]){[self showError:@"storage_failed"];return;}[self.autoReply suspend];[self hideNative];self.nativeCard=nil;[self clearReturn];self.entryPending=YES;self.originalGeneration++;self.pendingDocument=nil;[self configureOfficialScripts];[self.web loadHTMLString:@"" baseURL:nil];self.settings.lastError=nil;self.settings.navigationController.tabBarItem.badgeValue=nil;[(LabShellController *)self.tabBarController refreshTabs];self.tabBarController.selectedIndex=0;[self resetLogin];[self.settings refresh];}]];[[self presenter]presentViewController:confirm animated:YES completion:nil];}
 - (void)notify:(NSString *)message{UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Lab ID" message:message preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"Понятно" style:UIAlertActionStyleDefault handler:nil]];if(!self.presentedViewController)[[self presenter]presentViewController:a animated:YES completion:nil];}
 - (void)exportReport{NSURL *file=[NSURL fileURLWithPath:[NSTemporaryDirectory()stringByAppendingPathComponent:@"lab-id-native-report.json"]];[ [LabJSON(@{@"app":@"Lab ID",@"version":[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]?:@"unknown",@"build":[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"unknown",@"events":self.core.events})dataUsingEncoding:NSUTF8StringEncoding] writeToURL:file options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:nil];UIActivityViewController *share=[[UIActivityViewController alloc]initWithActivityItems:@[file] applicationActivities:nil];UIView *source=[self presenter].view;share.popoverPresentationController.sourceView=source;share.popoverPresentationController.sourceRect=CGRectMake(source.bounds.size.width/2,source.bounds.size.height/2,1,1);[[self presenter]presentViewController:share animated:YES completion:nil];}
 - (void)endAuthBackground{self.authBackgroundArmed=NO;self.authBackgroundRevision++;UIBackgroundTaskIdentifier task=self.authBackgroundTask;self.authBackgroundTask=UIBackgroundTaskInvalid;if(task!=UIBackgroundTaskInvalid)[UIApplication.sharedApplication endBackgroundTask:task];}
@@ -613,6 +894,13 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 }
 - (void)background{
  [self stopResendTimer];
+ if(self.returnGeneration&&!self.returnCallback){
+  // A read-only check may be restarted after unlock. Discard its old result;
+  // an accepted external callback, on the other hand, must never be resubmitted.
+  self.returnGeneration=0;self.returnStep=nil;self.inspectedPhotoUntil=nil;self.returnProbing=NO;
+ }
+ if(self.photoPageGeneration&&self.photoPageGeneration==self.originalGeneration&&!self.photoPageStatus&&
+    !self.web.hidden&&!self.returnGeneration)self.interruptedPhotoPage=self.photoPageGeneration;
  // A sheet or an in-flight challenge must never trigger op17 after switching away.
  if(self.captcha||[self.phoneAttempt challengeActiveAt:LabElapsedNow()]){
   [self cancelPhoneAttempt];self.busy=NO;[self showError:@"captcha_cancelled"];
@@ -631,6 +919,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
   return;
  }
  self.backgroundAt=0;[self updateResendButton];
+ if([self resumeReturn:returned]){[self.privacy removeFromSuperview];return;}
  if(self.qrFlow.phase==LabQRStopped){
   if(![self.stage isEqual:@"qr_recovery"])[self showQRRecovery];
  }else if(self.qrTrack)[self pollQR];
@@ -644,16 +933,15 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 - (void)finishUnlock {
  if(!self.unlockApproved||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
  [self.core setTransportActive:YES];self.unlockApproved=NO;self.requiresUnlock=NO;
- NSURL *pending=self.pendingReturnURL;self.pendingReturnURL=nil;
+ BOOL pending=self.pendingReturnURL!=nil||self.returnGeneration!=0;
  BOOL returnToCard=self.backgroundAt&&!pending&&self.nativeCard.parentViewController&&
                    !self.tabBarController.presentedViewController&&[self.core.preferences[@"display"]isEqual:@"native"];
  if((self.tabBarController.selectedIndex==0||returnToCard)&&!pending)[self.core offerUnlockContext:self.unlockContext];
  else [self.unlockContext invalidate];
  self.unlockContext=nil;self.needsInitialUnlock=NO;self.backgroundAt=0;
+ if([self resumeReturn:YES]){[self.privacy removeFromSuperview];return;}
  if(returnToCard)self.tabBarController.selectedIndex=0;
- if(pending){
-  self.authNeedsOpenID=NO;[self receiveURL:pending];
- }else if([self.core hasLogin]&&(self.authNeedsOpenID||(!self.nativeCard.parentViewController&&self.web.hidden))){
+ if([self.core hasLogin]&&(self.authNeedsOpenID||(!self.nativeCard.parentViewController&&self.web.hidden))){
   self.authNeedsOpenID=NO;[self openID];
  }else if(self.nativeCard.parentViewController&&self.tabBarController.selectedIndex==0){
   [self.nativeCard refresh];
@@ -687,7 +975,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
 - (void)shutdown {
  [self stopResendTimer];[self cancelPhoneAttempt];
  [NSNotificationCenter.defaultCenter removeObserver:self];
- self.originalGeneration++;self.lockGeneration++;self.requiresUnlock=YES;self.activePage=nil;
+ [self clearReturn];self.originalGeneration++;self.lockGeneration++;self.requiresUnlock=YES;self.activePage=nil;
  [self.unlockContext invalidate];[self finishDeleteConsent:NO];[self endAuthBackground];
  [self.qrTimer invalidate];LabQRCancel(&_qrFlow);[self.nativeCard suspend];[self.autoReply suspend];
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"lab"];
@@ -711,7 +999,7 @@ static UIColor *Mint(void){return [UIColor colorWithRed:162/255.0 green:246/255.
  UIScreen *display=((UIWindowScene *)scene).screen;
  self.controller.core.screenDescription=[NSString stringWithFormat:@"%.0fx%.0f %.1fx",display.bounds.size.height,display.bounds.size.width,display.scale];
  __weak NativeController *owner=self.controller;
- NSDictionary *actions=@{@"open":[^{NativeController *c=owner;c.tabBarController.selectedIndex=0;if([c.core hasLogin])[c openID];else[c resetLogin];} copy],@"biometry":[^{[owner checkBiometry];} copy],@"display":[^{[owner options:@"display"];} copy],@"autoreply":[^{[owner options:@"autoreply"];} copy],@"lock":[^{[owner options:@"lock"];} copy],@"brightness":[^{[owner options:@"brightness"];} copy],@"report":[^{[owner exportReport];} copy],@"cancel":[^{NativeController *c=owner;if(![c.core cancelExternal])[c showError:@"operation_busy"];[c.settings refresh];} copy],@"logout":[^{[owner logoutPrompt];} copy]};
+ NSDictionary *actions=@{@"photo":[^{[owner checkPhoto];} copy],@"open":[^{NativeController *c=owner;c.tabBarController.selectedIndex=0;if([c.core hasLogin])[c openID];else[c resetLogin];} copy],@"biometry":[^{[owner checkBiometry];} copy],@"display":[^{[owner options:@"display"];} copy],@"autoreply":[^{[owner options:@"autoreply"];} copy],@"lock":[^{[owner options:@"lock"];} copy],@"brightness":[^{[owner options:@"brightness"];} copy],@"report":[^{[owner exportReport];} copy],@"cancel":[^{NativeController *c=owner;if(![c.core cancelExternal])[c showError:@"operation_busy"];else{[c clearReturn];if(c.web.hidden&&!c.nativeCard.parentViewController&&!c.requiresUnlock)[c openID];}[c.settings refresh];} copy],@"logout":[^{[owner logoutPrompt];} copy]};
  LabSettingsController *settings=[[LabSettingsController alloc]initWithCore:self.controller.core actions:actions];self.controller.settings=settings;
  UINavigationController *settingsNav=[[UINavigationController alloc]initWithRootViewController:settings];settingsNav.navigationBar.prefersLargeTitles=YES;settingsNav.view.backgroundColor=BG();UINavigationBarAppearance *nav=[UINavigationBarAppearance new];[nav configureWithOpaqueBackground];nav.backgroundColor=BG();nav.shadowColor=UIColor.clearColor;nav.titleTextAttributes=@{NSForegroundColorAttributeName:UIColor.whiteColor};nav.largeTitleTextAttributes=@{NSForegroundColorAttributeName:UIColor.whiteColor};settingsNav.navigationBar.standardAppearance=nav;settingsNav.navigationBar.scrollEdgeAppearance=nav;
  UINavigationController *home=[[UINavigationController alloc] initWithRootViewController:self.controller];

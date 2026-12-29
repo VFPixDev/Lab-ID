@@ -9,6 +9,29 @@ test('XHR JSON empty or malformed response stays a successful HTTP response with
 test('aborted XHR ignores its result and can be opened for a new request',async()=>{const h=host(),xhr=new h.window.XMLHttpRequest();let loaded=0;xhr.onload=()=>loaded++;xhr.open('GET','https://ext-api.max.ru/v3/digital-id/config');const cancelled=xhr.send();const old=h.native[0];xhr.abort();xhr.open('GET','https://ext-api.max.ru/v3/digital-id/config');const next=xhr.send();h.window.__labReply(old.id,{status:200,body:'private-old-response'},null,old.page);await cancelled;assert.equal(loaded,0);h.respond('new-response');await next;assert.equal(loaded,1);assert.equal(xhr.responseText,'new-response');});
 test('missing protected token exposes the official PIN recovery code; response from another page is ignored',async()=>{const h=host();h.window.WebViewHandler.postEvent('WebAppBiometryRequestAuth','{"requestId":"synthetic"}');const m=h.native[0];h.window.__labReply(m.id,{token:'wrong-page-token'},null,'wrong-page');assert.equal(h.replies.length,0);h.window.__labReply(m.id,null,'biometry_token_not_found',m.page);await new Promise(r=>setImmediate(r));assert.equal(h.replies[0][1].error.code,'client.biometry_request_auth.token_not_found');});
 
+test('biometric replacement keeps clear and save replies separate across activation',async()=>{
+ const h=host(),event='WebAppBiometryUpdateToken';
+ const post=(requestId,token)=>h.window.WebViewHandler.postEvent(event,JSON.stringify({requestId,token}));
+ post('clear',null);
+ const clear=h.native[0];
+ assert.equal(clear.args.args.token,null);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(h.replies.length,0);
+ h.window.__labReply(clear.id,{status:'removed'},null,clear.page);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(h.replies[0][1].requestId,'clear');
+ post('save','synthetic');
+ const save=h.native[1];
+ assert.notEqual(save.id,clear.id);
+ assert.equal(save.page,clear.page);
+ h.window.__labReply(clear.id,null,'biometry_denied',clear.page);
+ h.window.__labReply(save.id,{status:'updated'},null,save.page);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(h.replies.length,2);
+ assert.equal(h.replies[1][1].requestId,'save');
+ assert.equal(h.replies[1][1].status,'updated');
+});
+
 test('OLED chrome does not observe scrolling or sample page content',()=>{
  const events=[];
  const document={readyState:'complete',documentElement:{},addEventListener:name=>events.push(name)};

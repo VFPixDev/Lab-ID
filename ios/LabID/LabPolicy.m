@@ -27,6 +27,11 @@ static BOOL Number(id v){
  return strcmp([v objCType],@encode(BOOL))!=0;
 #endif
 }
+LabPromptDecision LabPromptResult(BOOL success,BOOL sameRequest,NSString *account,NSString *current,BOOL active,NSTimeInterval completed,NSTimeInterval now){
+ if(!success||!sameRequest||!account.length||![account isEqual:current]||
+    completed<=0||LabLockRequired(completed,now,5))return LabPromptReject;
+ return active?LabPromptContinue:LabPromptWait;
+}
 BOOL LabAuthorizationGranted(id response){
  id allowed=[LabIDResponse(response)objectForKey:@"authorization_status"];
  return [allowed isKindOfClass:NSNumber.class]&&[allowed isEqual:@(YES)];

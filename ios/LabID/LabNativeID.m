@@ -54,7 +54,7 @@ static UIImage *QR(NSString *value){
 @property(nonatomic,strong) UILabel *status,*name,*subtitle,*refreshLabel;
 @property(nonatomic,strong) UIView *panel;
 @property(nonatomic,strong) CAGradientLayer *gradient;
-@property(nonatomic,strong) UIButton *unlock,*photoButton,*originalButton;
+@property(nonatomic,strong) UIButton *unlock,*photoButton,*originalButton,*pinButton;
 @property(nonatomic,strong) UIStackView *statusPanel;
 @property(nonatomic,strong) UIView *stage,*documents,*card,*identity;
 @property(nonatomic,strong) NSArray<LabDocumentShortcut *> *shortcuts;
@@ -119,7 +119,8 @@ static UIImage *QR(NSString *value){
  self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];self.status.adjustsFontForContentSizeCategory=YES;self.status.textColor=UIColor.secondaryLabelColor;self.status.numberOfLines=0;self.status.textAlignment=NSTextAlignmentCenter;self.status.text=@"Открываем ваш ID";
  self.unlock=[self button:@"Повторить" action:@selector(refresh)];self.unlock.backgroundColor=[UIColor colorWithWhite:1 alpha:0.06];self.unlock.hidden=YES;
  self.originalButton=[self button:@"Оригинальная страница MAX" action:@selector(original)];self.originalButton.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
- self.statusPanel=[[UIStackView alloc]initWithArrangedSubviews:@[self.activity,self.status,self.unlock,self.originalButton]];self.statusPanel.axis=UILayoutConstraintAxisVertical;self.statusPanel.spacing=16;[self.stage addSubview:self.statusPanel];
+ self.pinButton=[self button:@"Ввести ПИН" action:@selector(openWithPIN)];self.pinButton.hidden=YES;
+ self.statusPanel=[[UIStackView alloc]initWithArrangedSubviews:@[self.activity,self.status,self.unlock,self.pinButton,self.originalButton]];self.statusPanel.axis=UILayoutConstraintAxisVertical;self.statusPanel.spacing=16;[self.stage addSubview:self.statusPanel];
  [[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(textSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
 }
 - (void)textSizeChanged:(NSNotification *)notification{[self.view setNeedsLayout];}
@@ -172,7 +173,7 @@ static UIImage *QR(NSString *value){
 - (void)updateBrightness{BOOL enabled=!self.core.preferences[@"brightness"]||[self.core.preferences[@"brightness"]boolValue];BOOL show=self.visible&&self.view.window&&self.tabBarController.selectedIndex==0&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive&&self.qr.image&&LabQRIsFresh(self.qrIssued,LabElapsedNow());if(enabled&&show){if(!self.boosted){self.oldBrightness=UIScreen.mainScreen.brightness;self.boosted=YES;UIScreen.mainScreen.brightness=1;}}else[self restoreBrightness];}
 - (void)pullRefresh{if(self.working||self.presentedViewController){[self.refreshControl endRefreshing];return;}[self.core log:@"native.card_refresh" fields:@{@"source":@"pull"}];[self refresh];}
 - (void)returnHome{[self.scroll setContentOffset:CGPointZero animated:YES];if(!self.working&&!self.presentedViewController&&(!self.qr.image||!LabQRIsFresh(self.qrIssued,LabElapsedNow())))[self refresh];}
-- (void)showLoading{[self.originalButton setTitle:@"Оригинальная страница MAX" forState:UIControlStateNormal];self.originalButton.backgroundColor=UIColor.clearColor;[self.originalButton setTitleColor:Mint() forState:UIControlStateNormal];self.originalButton.accessibilityHint=nil;self.statusPanel.hidden=NO;self.card.hidden=YES;self.identity.hidden=YES;self.unlock.hidden=YES;self.photoButton.hidden=YES;self.documents.hidden=YES;self.originalButton.hidden=NO;self.activity.hidden=NO;[self.activity startAnimating];[self.view setNeedsLayout];}
+- (void)showLoading{self.pinButton.hidden=YES;[self.originalButton setTitle:@"Оригинальная страница MAX" forState:UIControlStateNormal];self.originalButton.backgroundColor=UIColor.clearColor;[self.originalButton setTitleColor:Mint() forState:UIControlStateNormal];self.originalButton.accessibilityHint=nil;self.statusPanel.hidden=NO;self.card.hidden=YES;self.identity.hidden=YES;self.unlock.hidden=YES;self.photoButton.hidden=YES;self.documents.hidden=YES;self.originalButton.hidden=NO;self.activity.hidden=NO;[self.activity startAnimating];[self.view setNeedsLayout];}
 - (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];self.visible=YES;[self startTimer];if(!self.idToken&&!self.working)[self refresh];else{self.qrPaused=NO;if(!self.qr.image)self.refreshAt=0;[self tick];}[self updateBrightness];}
 - (void)viewWillDisappear:(BOOL)animated{[super viewWillDisappear:animated];self.generation++;self.pinPending=NO;self.working=NO;self.visible=NO;[self.timer invalidate];self.timer=nil;[self.refreshControl endRefreshing];[self clearQR:@"Вернитесь к ID, чтобы обновить QR"];}
 - (void)startTimer{
@@ -200,7 +201,9 @@ static UIImage *QR(NSString *value){
  self.status.text=missingLocal?@"Завершите настройку ID на этом устройстве\n\nВход в MAX сохранён. Для нативного QR не хватает локальной настройки защиты. Откройте оригинальный ID и следуйте его подсказкам.":@"Проверьте привязку ID\n\nЛокальная настройка не соответствует профилю MAX. Откройте оригинальный ID для проверки. Повторная загрузка это не исправит.";
  self.originalButton.accessibilityHint=@"Откроет оригинальную страницу ID. Профиль автоматически не удаляется.";[self.view setNeedsLayout];[self.core log:@"native.card_setup_required" fields:@{@"reason":missingLocal?@"local_binding_missing":@"binding_mismatch"}];
 }
-- (void)refresh{if(self.working||self.presentedViewController||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;self.visible=YES;self.qrPaused=NO;self.openingAt=LabElapsedNow();[self startTimer];[self clearQR:@"Подключаемся к MAX…"];[self showLoading];self.working=YES;NSUInteger generation=++self.generation;
+- (void)refresh{[self refreshWithPIN:NO];}
+- (void)openWithPIN{[self refreshWithPIN:YES];}
+- (void)refreshWithPIN:(BOOL)manualPIN{if(self.working||self.presentedViewController||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;self.visible=YES;self.qrPaused=NO;self.openingAt=LabElapsedNow();[self startTimer];[self clearQR:@"Подключаемся к MAX…"];[self showLoading];self.working=YES;NSUInteger generation=++self.generation;
  [self.core launch:nil reply:^(id v,NSString *error){if(generation!=self.generation)return;if(error){
   NSString *message=LabSessionMessage(error);
   if(!message&&[error isEqual:@"storage_failed"])message=@"Не удалось сохранить вход. Разблокируйте устройство и повторите попытку.";
@@ -208,17 +211,87 @@ static UIImage *QR(NSString *value){
    message=@"Нет соединения с MAX. Повторите открытие.";
   [self fail:message?:@"MAX не открыл Цифровой ID. Повторите позже или поделитесь отчётом из настроек." reason:LabSafeError(error)];
   return;
- }if(self.launched)self.launched();[self.core api:[NSURL URLWithString:@"https://ext-api.max.ru/v3.1/digital-id/security-status"] method:@"GET" body:nil reply:^(id response,NSString *e){if(generation!=self.generation)return;NSDictionary *data=LabIDResponse(response);id rawStamp=self.core.record[@"storage"][@"secure"][@"creation_timestamp::digitalId"];id stamp=LabStoredValue(rawStamp);[self.core log:@"native.card_security" fields:@{@"hasLocalStamp":@(stamp!=nil),@"deviceMatches":@([data[@"device_id"]isEqual:self.core.record[@"deviceId"]]),@"stampMatches":@([stamp isEqual:data[@"timestamp"]]),@"hasAttempts":@([data[@"attempts_left"]isKindOfClass:NSNumber.class])}];if(e||!data||(data[@"attempts_left"]&&data[@"attempts_left"]!=NSNull.null&&![data[@"attempts_left"]isKindOfClass:NSNumber.class])||(data[@"cooldown"]&&data[@"cooldown"]!=NSNull.null&&![data[@"cooldown"]isKindOfClass:NSNumber.class])){[self fail:@"Не удалось проверить защиту ID. Повторите попытку."];return;}NSString *readiness=LabProfileReadiness(data,self.core.record[@"deviceId"],stamp);if(![readiness isEqual:@"ready"]){[self showSetup:[readiness isEqual:@"setup_required"]];return;}if(([data[@"attempts_left"]isKindOfClass:NSNumber.class]&&[data[@"attempts_left"]integerValue]<=0)||(data[@"cooldown"]!=NSNull.null&&[data[@"cooldown"]doubleValue]>0)){[self fail:@"Попытки ПИН временно ограничены MAX. Откройте оригинал."];return;}[self authenticate:generation];}];}];
+ }if(self.launched)self.launched();[self.core api:[NSURL URLWithString:@"https://ext-api.max.ru/v3.1/digital-id/security-status"] method:@"GET" body:nil reply:^(id response,NSString *e){if(generation!=self.generation)return;NSDictionary *data=LabIDResponse(response);id rawStamp=self.core.record[@"storage"][@"secure"][@"creation_timestamp::digitalId"];id stamp=LabStoredValue(rawStamp);[self.core log:@"native.card_security" fields:@{@"hasLocalStamp":@(stamp!=nil),@"deviceMatches":@([data[@"device_id"]isEqual:self.core.record[@"deviceId"]]),@"stampMatches":@([stamp isEqual:data[@"timestamp"]]),@"hasAttempts":@([data[@"attempts_left"]isKindOfClass:NSNumber.class])}];if(e||!data||(data[@"attempts_left"]&&data[@"attempts_left"]!=NSNull.null&&![data[@"attempts_left"]isKindOfClass:NSNumber.class])||(data[@"cooldown"]&&data[@"cooldown"]!=NSNull.null&&![data[@"cooldown"]isKindOfClass:NSNumber.class])){[self fail:@"Не удалось проверить защиту ID. Повторите попытку."];return;}NSString *readiness=LabProfileReadiness(data,self.core.record[@"deviceId"],stamp);if(![readiness isEqual:@"ready"]){[self showSetup:[readiness isEqual:@"setup_required"]];return;}if(([data[@"attempts_left"]isKindOfClass:NSNumber.class]&&[data[@"attempts_left"]integerValue]<=0)||(data[@"cooldown"]!=NSNull.null&&[data[@"cooldown"]doubleValue]>0)){[self fail:@"Попытки ПИН временно ограничены MAX. Откройте оригинал."];return;}if(manualPIN){self.working=NO;[self pinPrompt];return;}[self authenticate:generation];}];}];
 }
-- (void)authenticate:(NSUInteger)generation{if(self.idToken){[self authorize:self.idToken generation:generation];return;}if([[self.core biometryInfo][@"tokenSaved"]boolValue]){[self.core biometry:@"WebAppBiometryRequestAuth" args:@{} reply:^(id v,NSString *e){if(generation!=self.generation)return;NSString *token=[v isKindOfClass:NSDictionary.class]?v[@"token"]:nil;if(e||!token.length){self.working=NO;[self pinPrompt];return;}[self authorize:token generation:generation];}];}else {self.working=NO;[self pinPrompt];}}
-- (void)pinPrompt{
+- (void)authenticate:(NSUInteger)generation {
+ if(self.idToken){[self authorize:self.idToken generation:generation enroll:NO];return;}
+ if(![[self.core biometryInfo][@"tokenSaved"]boolValue]){
+  self.working=NO;[self pinPrompt];return;
+ }
+ [self.core biometry:@"WebAppBiometryRequestAuth" args:@{} reply:^(id value,NSString *error){
+  if(generation!=self.generation)return;
+  NSString *token=[value isKindOfClass:NSDictionary.class]?value[@"token"]:nil;
+  if(error||!token.length){
+   if([error isEqual:@"biometry_token_not_found"]){self.working=NO;[self pinPrompt];return;}
+   [self fail:@"Биометрия не подтверждена. Повторите проверку или введите ПИН." reason:@"biometry_denied"];
+   self.pinButton.hidden=NO;return;
+  }
+  [self authorize:token generation:generation enroll:NO];
+ }];
+}
+- (void)pinPrompt {
  if(!self.visible||self.presentedViewController)return;
- // LocalAuthentication can reply before the scene is active again.
  self.pinPending=UIApplication.sharedApplication.applicationState!=UIApplicationStateActive;
  if(self.pinPending)return;
- id salt=LabStoredValue(self.core.record[@"storage"][@"secure"][@"pin_salt::digitalId"]);if(![salt isKindOfClass:NSString.class]||![salt length]){[self showSetup:YES];return;}
- UIAlertController *a=[UIAlertController alertControllerWithTitle:@"ПИН Цифрового ID" message:@"Тот же ПИН, что на оригинальной странице MAX" preferredStyle:UIAlertControllerStyleAlert];[a addTextFieldWithConfigurationHandler:^(UITextField *f){f.secureTextEntry=YES;f.keyboardType=UIKeyboardTypeNumberPad;f.placeholder=@"4 цифры";f.textContentType=nil;}];[a addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){[self fail:@"Доступ не подтверждён. Можно повторить открытие."];}]];[a addAction:[UIAlertAction actionWithTitle:@"Открыть" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){NSString *pin=a.textFields.firstObject.text?:@"";a.textFields.firstObject.text=@"";if(pin.length!=4||[pin rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet].location!=NSNotFound){[self fail:@"Введите ПИН из 4 цифр."];return;}NSData *key=[salt dataUsingEncoding:NSUTF8StringEncoding],*input=[pin dataUsingEncoding:NSUTF8StringEncoding];uint8_t mac[32];CCHmac(kCCHmacAlgSHA256,key.bytes,key.length,input.bytes,input.length,mac);NSMutableString *token=[NSMutableString stringWithString:@"v.3.1:"];for(int i=0;i<32;i++)[token appendFormat:@"%02x",mac[i]];self.working=YES;[self authorize:token generation:++self.generation];}]];[self presentViewController:a animated:YES completion:nil];}
-- (void)authorize:(NSString *)token generation:(NSUInteger)generation{[self.core api:[NSURL URLWithString:@"https://ext-api.max.ru/v3.1/digital-id/authorization"] method:@"POST" body:LabJSON(@{@"token":token}) reply:^(id response,NSString *error){if(generation!=self.generation)return;if(error||!LabAuthorizationGranted(response)){self.idToken=nil;[self fail:@"MAX не подтвердил доступ к ID. Проверьте ПИН или откройте оригинал."];return;}self.idToken=token;self.working=NO;self.refreshAt=0;[self fetchQR];[self loadPhoto];}];}
+ id salt=LabStoredValue(self.core.record[@"storage"][@"secure"][@"pin_salt::digitalId"]);
+ if(![salt isKindOfClass:NSString.class]||![salt length]){[self showSetup:YES];return;}
+ [self.activity stopAnimating];[self.refreshControl endRefreshing];self.statusPanel.hidden=YES;
+ NSDictionary *info=[self.core biometryInfo];
+ NSString *sensor=[info[@"type"]isEqual:@"face"]?@"Face ID":[info[@"type"]isEqual:@"fingerprint"]?@"Touch ID":nil;
+ if(![info[@"available"]boolValue])sensor=nil;
+ NSString *detail=sensor?[NSString stringWithFormat:@"Введите ПИН из MAX. Для быстрого открытия карточки можно включить %@.",sensor]:@"Введите 4 цифры, которые вы задали для Цифрового ID в MAX.";
+ UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"ПИН Цифрового ID" message:detail preferredStyle:UIAlertControllerStyleAlert];
+ [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
+  field.secureTextEntry=YES;field.keyboardType=UIKeyboardTypeNumberPad;field.placeholder=@"4 цифры";
+  field.textAlignment=NSTextAlignmentCenter;field.textContentType=nil;field.accessibilityLabel=@"ПИН Цифрового ID";
+ }];
+ UITextField *field=alert.textFields.firstObject;
+ NSUInteger generation=self.generation;
+ void (^submit)(BOOL)=^(BOOL enroll){
+  NSString *pin=field.text?:@"";field.text=@"";
+  if(generation!=self.generation||!self.visible)return;
+  if(pin.length!=4||[pin rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet].location!=NSNotFound){
+   [self fail:@"Введите ПИН из 4 цифр."];return;
+  }
+  NSData *key=[salt dataUsingEncoding:NSUTF8StringEncoding],*input=[pin dataUsingEncoding:NSUTF8StringEncoding];
+  uint8_t mac[32];CCHmac(kCCHmacAlgSHA256,key.bytes,key.length,input.bytes,input.length,mac);
+  NSMutableString *token=[NSMutableString stringWithString:@"v.3.1:"];
+  for(int i=0;i<32;i++)[token appendFormat:@"%02x",mac[i]];
+  self.working=YES;self.status.text=@"Проверяем ПИН…";[self showLoading];self.originalButton.hidden=YES;
+  [self authorize:token generation:++self.generation enroll:enroll];
+ };
+ if(sensor){
+  NSString *title=[@"Включить " stringByAppendingString:sensor];
+  [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){submit(YES);}]];
+ }
+ [alert addAction:[UIAlertAction actionWithTitle:sensor?@"Открыть один раз":@"Открыть" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){submit(NO);}]];
+ [alert addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){
+  field.text=@"";if(generation==self.generation)[self fail:@"Доступ не подтверждён. Можно повторить открытие."];
+ }]];
+ [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)authorize:(NSString *)token generation:(NSUInteger)generation enroll:(BOOL)enroll {
+ NSString *binding=[self.core loginBinding];
+ [self.core api:[NSURL URLWithString:@"https://ext-api.max.ru/v3.1/digital-id/authorization"] method:@"POST" body:LabJSON(@{@"token":token}) reply:^(id response,NSString *error){
+  if(generation!=self.generation)return;
+  if(error||![binding isEqual:[self.core loginBinding]]||!LabAuthorizationGranted(response)){
+   [self fail:@"MAX не подтвердил доступ к ID. Проверьте ПИН или откройте оригинал."];
+   self.pinButton.hidden=![[self.core biometryInfo][@"tokenSaved"]boolValue];return;
+  }
+  void (^openCard)(BOOL)=^(BOOL enrolled){
+   if(generation!=self.generation||![binding isEqual:[self.core loginBinding]])return;
+   self.refreshLabel.text=enroll&&!enrolled?@"Биометрия не сохранена. Доступ открыт на этот раз.":@"↻  Автообновление QR";
+   self.idToken=token;self.working=NO;self.refreshAt=0;[self fetchQR];[self loadPhoto];
+  };
+  if(!enroll){openCard(NO);return;}
+  if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){openCard(NO);return;}
+  // Enrolment requires its own live biometric check, never a previous write grant.
+  [self.core cancelBiometry];self.status.text=@"Подтвердите биометрию";
+  [self.core biometry:@"WebAppBiometryUpdateToken" args:@{@"token":token} reply:^(id value,NSString *failure){
+   openCard(!failure&&[value[@"status"]isEqual:@"updated"]);
+  }];
+ }];
+}
 - (void)loadPhoto{
  id raw=LabStoredValue(self.core.record[@"storage"][@"web"][@"photo::digitalId"]);
  NSString *photo=[raw isKindOfClass:NSString.class]?raw:@"";NSRange base64=[photo rangeOfString:@"base64,"];if(base64.location!=NSNotFound)photo=[photo substringFromIndex:base64.location+7];NSData *bytes=photo.length<3*1024*1024?[[NSData alloc]initWithBase64EncodedString:photo options:0]:nil;UIImage *image=bytes?[UIImage imageWithData:bytes]:nil;self.photo.image=image;self.photo.hidden=image==nil;self.photoButton.hidden=image!=nil;NSString *name=LabMAXAccountName(self.core.signedData);self.name.text=name;self.name.hidden=!name.length;self.name.accessibilityLabel=name.length?[@"Имя аккаунта MAX: " stringByAppendingString:name]:nil;self.identity.hidden=NO;

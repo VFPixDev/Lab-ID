@@ -12,6 +12,8 @@ BOOL LabQRIsFresh(NSTimeInterval issued,NSTimeInterval now);
 NSTimeInterval LabElapsedNow(void);
 BOOL LabLockRequired(NSTimeInterval left,NSTimeInterval now,NSTimeInterval delay);
 BOOL LabUnlockReadAllowed(NSString *account,NSString *current,NSTimeInterval issued,NSTimeInterval now);
+typedef NS_ENUM(NSInteger, LabPromptDecision) { LabPromptReject, LabPromptWait, LabPromptContinue };
+LabPromptDecision LabPromptResult(BOOL success,BOOL sameRequest,NSString *account,NSString *current,BOOL active,NSTimeInterval completed,NSTimeInterval now);
 BOOL LabAuthorizationGranted(id response);
 NSNumber *LabNextChatMarker(id marker,NSUInteger count);
 BOOL LabAutoHuman(id contact,NSNumber *peer);

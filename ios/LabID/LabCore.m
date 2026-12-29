@@ -41,6 +41,7 @@ static NSMutableDictionary *Load(BOOL *missing){
 @property(nonatomic) BOOL callbackBusy;
 @property(nonatomic) NSUInteger externalRevision;
 @property(nonatomic) BOOL biometricBusy;
+@property(nonatomic,copy) void (^pendingPrompt)(BOOL);
 @property(nonatomic) int sequence;
 @property(nonatomic) NSTimeInterval writeIssued,unlockIssued;
 @property(nonatomic,strong) LAContext *offeredUnlock;
@@ -68,7 +69,16 @@ static NSMutableDictionary *Load(BOOL *missing){
 - (void)connect:(LabReply)reply{if(!self.session){reply(nil,@"max_disconnected");return;}if(self.storeBlocked){reply(nil,@"storage_failed");return;}if(self.ready){if(NSProcessInfo.processInfo.systemUptime-self.lastReceived>25){[self log:@"max.stale_socket" fields:@{}];[self close];}else{reply(@YES,nil);return;}}if(self.connectWaiters){[self.connectWaiters addObject:[reply copy]];return;}self.connectWaiters=[NSMutableArray arrayWithObject:[reply copy]];NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"wss://api.oneme.ru/websocket"]];[r setValue:@"https://web.max.ru" forHTTPHeaderField:@"Origin"];self.connectionGeneration++;self.socket=[self.session webSocketTaskWithRequest:r];self.socket.maximumMessageSize=8*1024*1024;[self.socket resume];[self receive:self.socket];
  NSDictionary *agent=@{@"deviceType":@"WEB",@"pushDeviceType":@"WEBPUSH",@"locale":@"ru",@"deviceLocale":@"ru",@"osVersion":self.record[@"osVersion"]?:@"iOS",@"deviceName":@"Lab ID",@"headerUserAgent":self.record[@"userAgent"]?:@"Lab ID",@"isPwa":@YES,@"appVersion":@"26.12.10",@"screen":self.screenDescription?:@"",@"timezone":NSTimeZone.localTimeZone.name};
  [self request:6 payload:@{@"deviceId":self.record[@"deviceId"],@"userAgent":agent} reply:^(id v,NSString *e){if(e){[self finishConnect:e];return;}if([self hasLogin])[self resumeWithChatCount:0 reply:^(id value,NSString *error){[self finishConnect:error];}];else [self finishConnect:nil];}];}
-- (void)setTransportActive:(BOOL)active{if(self.probesSuspended==!active)return;self.probesSuspended=!active;self.probeGeneration++;}
+- (void)resolvePrompt:(BOOL)active {
+ void (^pending)(BOOL)=self.pendingPrompt;
+ self.pendingPrompt=nil;
+ if(pending)pending(active);
+}
+- (void)setTransportActive:(BOOL)active {
+ if(self.probesSuspended==!active)return;
+ self.probesSuspended=!active;self.probeGeneration++;
+ if(active)[self resolvePrompt:YES];
+}
 - (void)probeSocket{
  NSURLSessionWebSocketTask *task=self.socket;if(!self.ready||!task||self.probesSuspended)return;
  NSUInteger generation=++self.probeGeneration;NSTimeInterval started=NSProcessInfo.processInfo.systemUptime;__block BOOL finished=NO;
@@ -206,6 +216,7 @@ static NSMutableDictionary *Load(BOOL *missing){
  [self.authenticationContext invalidate];self.authenticationContext=nil;self.biometricBusy=NO;
  [self.offeredUnlock invalidate];self.offeredUnlock=nil;self.unlockAccount=nil;
  [self clearWriteGrant];
+ [self resolvePrompt:NO];
 }
 - (void)offerUnlockContext:(LAContext *)context {
  [self cancelBiometry];
@@ -245,10 +256,32 @@ static NSMutableDictionary *Load(BOOL *missing){
     [self biometry:@"WebAppBiometryRequestAuth" args:@{} reply:reply];return;
    }
    NSString *value=status==errSecSuccess?[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding]:nil;
-   if(!value.length||value.length>8192){[context invalidate];reply(nil,status==errSecItemNotFound?@"biometry_token_not_found":@"biometry_denied");return;}
+   if(!value.length||value.length>8192){
+    [self log:@"native.unlock_keychain" fields:@{@"status":status==errSecItemNotFound?@"missing":@"denied"}];
+    [context invalidate];reply(nil,status==errSecItemNotFound?@"biometry_token_not_found":@"biometry_denied");return;}
    if(silent)[self log:@"native.unlock_keychain" fields:@{@"status":@"reused"}];
    [self allowTokenRotation:context];reply(@{@"token":value},nil);
   });
+ });
+}
+// A successful Face ID callback can precede applicationDidBecomeActive.
+// In that interval a reply would let the page clear its key, then have the
+// next call (saving its replacement) rejected by the foreground-only bridge.
+- (void)completePrompt:(LAContext *)context generation:(NSUInteger)generation account:(NSString *)account
+                success:(BOOL)success completion:(void (^)(BOOL))completion {
+ NSTimeInterval completed=LabElapsedNow();
+ LabPromptDecision (^decision)(BOOL)=^LabPromptDecision(BOOL active){
+  BOOL current=generation==self.authorizationGeneration&&self.authenticationContext==context;
+  return LabPromptResult(success,current,account,[self loginBinding],active,completed,LabElapsedNow());
+ };
+ LabPromptDecision result=decision(!self.probesSuspended);
+ if(result!=LabPromptWait){completion(result==LabPromptContinue);return;}
+ [self log:@"native.biometry_wait" fields:@{@"status":@"inactive"}];
+ self.pendingPrompt=^(BOOL active){completion(active&&decision(active)==LabPromptContinue);};
+ __weak typeof(self) weak=self;
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+  LabCore *owner=weak;
+  if(owner.authenticationContext==context&&owner.pendingPrompt)[owner resolvePrompt:NO];
  });
 }
 - (void)biometry:(NSString *)event args:(NSDictionary *)args reply:(LabReply)reply {
@@ -275,13 +308,16 @@ static NSMutableDictionary *Load(BOOL *missing){
  self.authenticationContext=ctx;self.biometricBusy=YES;
  [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics localizedReason:@"Доступ к вашему Цифровому ID" reply:^(BOOL success,NSError *error){
   Main(^{
-   if(generation!=self.authorizationGeneration||self.authenticationContext!=ctx){reply(nil,@"biometry_denied");return;}
-   if(success&&read){[self readIDToken:ctx account:account generation:generation silent:NO reply:reply];return;}
-   if(![self finishAuthentication:ctx generation:generation account:account]||!success){[ctx invalidate];reply(nil,@"biometry_denied");return;}
-   NSMutableDictionary *next=[self.record mutableCopy];next[@"bioAllowed"]=@YES;
-   if(!Save(next)){[ctx invalidate];reply(nil,@"storage_failed");return;}
-   self.record=next;[self allowTokenRotation:ctx];
-   if(write)[self writeBiometry:token reply:reply];else reply([self biometryInfo],nil);
+   [self completePrompt:ctx generation:generation account:account success:success completion:^(BOOL approved){
+    if(approved&&read){[self readIDToken:ctx account:account generation:generation silent:NO reply:reply];return;}
+    if(![self finishAuthentication:ctx generation:generation account:account]||!approved){
+     [ctx invalidate];reply(nil,@"biometry_denied");return;
+    }
+    NSMutableDictionary *next=[self.record mutableCopy];next[@"bioAllowed"]=@YES;
+    if(!Save(next)){[ctx invalidate];reply(nil,@"storage_failed");return;}
+    self.record=next;[self allowTokenRotation:ctx];
+    if(write)[self writeBiometry:token reply:reply];else reply([self biometryInfo],nil);
+   }];
   });
  }];
 }
@@ -297,9 +333,17 @@ static NSMutableDictionary *Load(BOOL *missing){
   if(!self.writeClearAllowed){reply(nil,@"biometry_denied");return;}
   self.writeClearAllowed=NO;ok=KeyDelete([self biometryKey]);self.writes--;
  }
- if(!ok){[self clearWriteGrant];reply(nil,@"storage_failed");return;}
- self.record[@"bioToken"]=@(token.length>0);
- if(!Save(self.record)){[self clearWriteGrant];reply(nil,@"storage_failed");return;}
+ if(!ok){
+  [self log:@"native.biometry_write" fields:@{@"status":@"keychain_failed"}];
+  [self clearWriteGrant];reply(nil,@"storage_failed");return;
+ }
+ NSMutableDictionary *next=[self.record mutableCopy];
+ next[@"bioToken"]=@(token.length>0);
+ if(!Save(next)){
+  [self log:@"native.biometry_write" fields:@{@"status":@"record_failed"}];
+  [self clearWriteGrant];reply(nil,@"storage_failed");return;
+ }
+ self.record=next;
  [self log:@"native.biometry_write" fields:@{@"status":token.length?@"updated":@"removed"}];
  reply(@{@"status":token.length?@"updated":@"removed"},nil);
 }

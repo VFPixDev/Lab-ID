@@ -144,6 +144,16 @@ int main(void){@autoreleasepool{
  // Unlock can be offered for one account for at most 20 seconds. This checks
  // eligibility to ask Keychain; no test substitutes for a biometric assertion.
  CHECK(LabElapsedNow()>0);
+ // The biometric sheet may finish before applicationDidBecomeActive.
+ CHECK(LabPromptResult(YES,YES,@"a",@"a",NO,100,100)==LabPromptWait);
+ CHECK(LabPromptResult(YES,YES,@"a",@"a",YES,100,101)==LabPromptContinue);
+ CHECK(LabPromptResult(YES,NO,@"a",@"a",YES,100,101)==LabPromptReject);
+ CHECK(LabPromptResult(YES,YES,@"a",@"b",YES,100,101)==LabPromptReject);
+ CHECK(LabPromptResult(YES,YES,@"a",nil,YES,100,101)==LabPromptReject);
+ CHECK(LabPromptResult(NO,YES,@"a",@"a",YES,100,101)==LabPromptReject);
+ CHECK(LabPromptResult(YES,YES,@"a",@"a",YES,100,105)==LabPromptReject);
+ CHECK(LabPromptResult(YES,YES,@"a",@"a",NO,100,105)==LabPromptReject);
+ CHECK(LabPromptResult(YES,YES,@"a",@"a",YES,100,NAN)==LabPromptReject);
  CHECK(LabUnlockReadAllowed(@"device-A",@"device-A",100,100));
  CHECK(LabUnlockReadAllowed(@"device-A",@"device-A",100,119.999));
  CHECK(!LabUnlockReadAllowed(@"device-A",@"device-A",100,120));
