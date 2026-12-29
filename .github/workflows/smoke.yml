@@ -54,14 +54,38 @@ jobs:
           test -x "$ANDROID_HOME/platform-tools/adb"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           "$ANDROID_HOME/platform-tools/adb" start-server
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lab --package "system-images;android-35;google_apis;x86_64"
-          "$ANDROID_HOME/emulator/emulator" -avd lab -no-window -no-snapshot -no-boot-anim -noaudio -gpu software > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lab --device pixel_6 --path "$ANDROID_AVD_HOME/lab.avd" --package "system-images;android-35;google_apis;x86_64"
+          test -s "$ANDROID_AVD_HOME/lab.avd/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/lab.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/lab.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/lab.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx lab
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -avd lab -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for attempt in {1..120}; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::error::Emulator exited before Android was ready"
+              tail -50 "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            if timeout 4 "$adb" shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then
+              echo "Android started on attempt $attempt"
+              exit 0
+            fi
+            sleep 2
+          done
+          tail -50 "$RUNNER_TEMP/emulator.log"
+          exit 1
       - run: cd android && ./gradlew --no-daemon assembleDebug
       - name: Check activity and login controls without sending data
         run: |
           trap 'tail -40 "$RUNNER_TEMP/emulator.log"' ERR
-          timeout 240 adb wait-for-device
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          timeout 30 adb wait-for-device
           adb install android/app/build/outputs/apk/debug/app-debug.apk
           adb shell input keyevent 82
           adb shell am start -W -n ru.pixdev.labid/.MainActivity
