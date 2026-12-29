@@ -64,9 +64,11 @@ internal class Screens(private val host: Activity) {
         content.addView(view, MATCH, MATCH)
     }
 
-    fun body(): LinearLayout {
+    fun body(centerVertically: Boolean = false): LinearLayout {
         val scroll = ScrollView(host).apply { isFillViewport = true }
-        val outer = column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        val outer = column().apply {
+            gravity = if (centerVertically) Gravity.CENTER else Gravity.CENTER_HORIZONTAL
+        }
         scroll.addView(outer)
         show(scroll)
         val width = if (host.resources.configuration.screenWidthDp > 520) dp(520) else MATCH

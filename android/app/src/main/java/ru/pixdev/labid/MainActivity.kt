@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun card(name: String): Pair<ImageView, ImageView> = with(ui) {
-        val outer = body()
+        val outer = body(centerVertically = true)
         val content = column().apply {
             setPadding(dp(18), dp(18), dp(18), dp(14))
             background = GradientDrawable(GradientDrawable.Orientation.TR_BL, intArrayOf(
@@ -208,29 +208,45 @@ class MainActivity : ComponentActivity() {
             addView(text("  Автообновление QR", 14, Color.rgb(208, 223, 218)))
         })
         outer.space(26)
-        outer.addView(line().apply {
-            for ((label, res, key) in listOf(
-                Triple("Паспорт", R.drawable.ic_card, "passport"),
-                Triple("СНИЛС", R.drawable.ic_shield, "snils"),
-                Triple("ОМС", R.drawable.ic_cross, "oms"),
-                Triple("Все", R.drawable.ic_next, "documents")
-            )) {
-                addView(column().apply {
-                    gravity = Gravity.CENTER
-                    isFocusable = true
-                    addView(icon(res, mint).apply {
-                        background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), GradientDrawable().apply {
-                            setColor(Color.rgb(22, 28, 26)); cornerRadius = dp(26).toFloat()
-                        }, null)
-                        setPadding(dp(8), dp(12), dp(8), dp(12))
-                        isDuplicateParentStateEnabled = true
-                    }, dp(60), dp(50))
-                    space(7)
-                    addView(text(label, 13))
-                    setOnClickListener { openId(web = true, destination = key) }
-                }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val actions = listOf(
+            Triple("Паспорт", R.drawable.ic_card, "passport"),
+            Triple("СНИЛС", R.drawable.ic_shield, "snils"),
+            Triple("ОМС", R.drawable.ic_cross, "oms"),
+            Triple("Все", R.drawable.ic_next, "documents")
+        )
+        val labels = actions.map { (title, _, _) -> text(title, 13).apply { gravity = Gravity.CENTER } }
+        // Keep each caption under its icon, even when large text needs a second row.
+        val cellWidth = maxOf(dp(52), labels.maxOf { it.paint.measureText(it.text.toString()).toInt() }) + dp(8)
+        val grid = object : GridLayout(this@MainActivity) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val columns = if (MeasureSpec.getSize(widthSpec) >= cellWidth * actions.size) actions.size else 2
+                if (columnCount != columns) columnCount = columns
+                super.onMeasure(widthSpec, heightSpec)
             }
-        })
+        }
+        actions.forEachIndexed { index, (_, res, key) ->
+            grid.addView(column().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                isFocusable = true
+                addView(icon(res, mint).apply {
+                    background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.rgb(22, 28, 26))
+                    }, null)
+                    setPadding(dp(13), dp(13), dp(13), dp(13))
+                    isDuplicateParentStateEnabled = true
+                }, dp(52), dp(52))
+                space(7)
+                addView(labels[index], MATCH, WRAP)
+                space(8)
+                setOnClickListener { openId(web = true, destination = key) }
+            }, GridLayout.LayoutParams().apply {
+                width = 0
+                height = WRAP
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, GridLayout.FILL, 1f)
+            })
+        }
+        outer.addView(grid, MATCH, WRAP)
         image to avatar
     }
 
